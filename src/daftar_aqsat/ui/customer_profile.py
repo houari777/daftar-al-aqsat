@@ -117,10 +117,10 @@ class CustomerProfileDialog(QDialog):
                 self.customer.id, self.month.date().toString("yyyy-MM"),
                 self.net.value(), confirmed=self.confirm_salary.isChecked(),
             )
+            from daftar_aqsat.database.connection import connect
+            with connect(self.salaries.database_path) as db:
+                db.execute("DELETE FROM salary_deductions WHERE salary_slip_id=? AND description=?", (slip_id, "التزام شهري مدخل يدوياً"))
             if self.commitment.value():
-                from daftar_aqsat.database.connection import connect
-                with connect(self.salaries.database_path) as db:
-                    db.execute("DELETE FROM salary_deductions WHERE salary_slip_id=? AND description=?", (slip_id, "التزام شهري مدخل يدوياً"))
                 self.salaries.add_deduction(
                     slip_id, "التزام شهري مدخل يدوياً", self.commitment.value(),
                     is_monthly_commitment=True, confirmed=self.confirm_salary.isChecked(),
