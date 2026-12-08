@@ -1,4 +1,5 @@
 """Installment contract creation with atomic stock reservation and schedules."""
+from __future__ import annotations
 from calendar import monthrange
 from datetime import date, datetime
 from pathlib import Path
