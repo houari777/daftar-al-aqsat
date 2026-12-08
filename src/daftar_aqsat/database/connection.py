@@ -25,9 +25,14 @@ def backup_database(database_path: str | Path, backup_path: str | Path) -> Path:
     source_path = Path(database_path)
     target_path = Path(backup_path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source_path) as source:
-        with sqlite3.connect(target_path) as target:
-            source.backup(target)
+    source = sqlite3.connect(source_path)
+    target = sqlite3.connect(target_path)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
     return target_path
 
 
@@ -38,12 +43,17 @@ def restore_database(backup_path: str | Path, database_path: str | Path) -> None
     if not source_path.is_file():
         raise FileNotFoundError("ملف النسخة الاحتياطية غير موجود.")
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source_path) as source:
+    source = sqlite3.connect(source_path)
+    target = sqlite3.connect(target_path)
+    try:
         integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
             raise sqlite3.DatabaseError("ملف النسخة الاحتياطية تالف ولا يمكن استرجاعه.")
-        with sqlite3.connect(target_path) as target:
-            source.backup(target)
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
 
 
 def backup_application(database_path: str | Path, data_directory: str | Path, backup_path: str | Path) -> Path:
