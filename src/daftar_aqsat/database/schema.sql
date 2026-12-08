@@ -228,3 +228,49 @@ CREATE TABLE IF NOT EXISTS supplier_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id, payment_date);
 CREATE INDEX IF NOT EXISTS idx_purchases_supplier_date ON purchases(supplier_id, purchase_date);
+
+CREATE TABLE IF NOT EXISTS cash_sales (
+  id INTEGER PRIMARY KEY,
+  sale_number TEXT NOT NULL UNIQUE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  sale_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  total_da INTEGER NOT NULL CHECK(total_da > 0),
+  status TEXT NOT NULL DEFAULT 'paid' CHECK(status IN ('paid','partially_returned','returned'))
+);
+CREATE TABLE IF NOT EXISTS cash_sale_items (
+  id INTEGER PRIMARY KEY,
+  sale_id INTEGER NOT NULL REFERENCES cash_sales(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  description TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity > 0),
+  unit_price_da INTEGER NOT NULL CHECK(unit_price_da >= 0),
+  unit_cost_da INTEGER NOT NULL CHECK(unit_cost_da >= 0)
+);
+CREATE TABLE IF NOT EXISTS cash_sale_payments (
+  id INTEGER PRIMARY KEY,
+  sale_id INTEGER NOT NULL REFERENCES cash_sales(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  cash_session_id INTEGER REFERENCES cash_sessions(id),
+  payment_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  amount_da INTEGER NOT NULL CHECK(amount_da > 0),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other')),
+  receipt_number TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS cash_sale_returns (
+  id INTEGER PRIMARY KEY,
+  sale_id INTEGER NOT NULL REFERENCES cash_sales(id),
+  cash_session_id INTEGER REFERENCES cash_sessions(id),
+  return_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  refund_amount_da INTEGER NOT NULL CHECK(refund_amount_da > 0),
+  refund_method TEXT NOT NULL CHECK(refund_method IN ('cash','bank_transfer','cheque','other')),
+  notes TEXT
+);
+CREATE TABLE IF NOT EXISTS cash_sale_return_items (
+  id INTEGER PRIMARY KEY,
+  return_id INTEGER NOT NULL REFERENCES cash_sale_returns(id) ON DELETE CASCADE,
+  sale_item_id INTEGER NOT NULL REFERENCES cash_sale_items(id),
+  quantity INTEGER NOT NULL CHECK(quantity > 0),
+  amount_da INTEGER NOT NULL CHECK(amount_da > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_cash_sales_date ON cash_sales(sale_date);
+CREATE INDEX IF NOT EXISTS idx_cash_sale_payments_session ON cash_sale_payments(cash_session_id);
