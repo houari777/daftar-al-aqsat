@@ -52,3 +52,14 @@ def test_invalid_month_rejected(tmp_path):
     db, customer = setup(tmp_path)
     with pytest.raises(SalaryValidationError):
         SalaryService(db).save_slip(customer.id, "2026-13", 50000)
+
+def test_commitment_is_not_counted_three_times_across_salary_slips(tmp_path):
+    db, customer = setup(tmp_path)
+    service = SalaryService(db)
+    slip_ids = []
+    for month in ["2026-09", "2026-10", "2026-11"]:
+        slip_ids.append(service.save_slip(customer.id, month, 90000, confirmed=True))
+        service.add_deduction(slip_ids[-1], "قرض بنكي", 10000, confirmed=True)
+    result = service.assess(customer.id, 10000)
+    assert result.existing_commitments_da == 10000
+    assert result.warning_da == 0
