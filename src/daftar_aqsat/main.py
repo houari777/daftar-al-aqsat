@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget, QDialog, QFormLayout, QLineEdit,
-    QDialogButtonBox, QMessageBox,
+    QDialogButtonBox, QMessageBox, QButtonGroup,
 )
 
 from daftar_aqsat.database.connection import initialize_database
@@ -55,9 +55,15 @@ class MainWindow(QMainWindow):
         brand = QLabel("دفتر الأقساط")
         brand.setObjectName("brand")
         side_layout.addWidget(brand)
-        side_layout.addWidget(QLabel("نظام تسيير المحل"))
-        side_layout.addWidget(QLabel("المستخدم: " + self.current_user["username"]))
+        tagline = QLabel("نظام تسيير المحل")
+        tagline.setObjectName("sideTagline")
+        side_layout.addWidget(tagline)
+        user_label = QLabel("●  " + self.current_user["username"])
+        user_label.setObjectName("sideUser")
+        side_layout.addWidget(user_label)
         side_layout.addSpacing(18)
+        nav_group = QButtonGroup(self)
+        nav_group.setExclusive(True)
 
         self.pages = QStackedWidget()
         allowed_pages = {
@@ -84,8 +90,12 @@ class MainWindow(QMainWindow):
             button = QPushButton(title)
             button.setObjectName("navButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setCheckable(True)
             button.setVisible(index in allowed_pages)
             button.clicked.connect(lambda checked=False, i=index: self.pages.setCurrentIndex(i))
+            nav_group.addButton(button, index)
+            if index == 0:
+                button.setChecked(True)
             side_layout.addWidget(button)
 
             if index == 0:
@@ -141,7 +151,9 @@ class MainWindow(QMainWindow):
             self.pages.addWidget(page)
 
         side_layout.addStretch(1)
-        side_layout.addWidget(QLabel("إصدار التطوير الأولي"))
+        version = QLabel("الإصدار المحلي  •  Windows")
+        version.setObjectName("sideVersion")
+        side_layout.addWidget(version)
         content = QFrame()
         content.setObjectName("content")
         content_layout = QVBoxLayout(content)
@@ -153,16 +165,20 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         self.setStyleSheet("""
-            QMainWindow { background: #0b1220; color: #e5edf8; }
-            #sidebar { background: #111c2e; padding: 18px; }
-            #brand { color: #58e1c1; font-size: 25px; font-weight: 800; padding: 8px; }
-            #content { background: #0b1220; }
+            QMainWindow { background: #081426; color: #edf6ff; }
+            #sidebar { background: #0d2038; border-left: 1px solid #1d4972; padding: 16px; }
+            #brand { color: #42d9f2; font-size: 26px; font-weight: 900; padding: 10px 6px 2px 6px; }
+            #sideTagline { color: #f3c96b; font-size: 13px; padding: 0 8px; }
+            #sideUser { color: #9bb3cc; font-size: 12px; padding: 10px 8px; }
+            #sideVersion { color: #718ba8; font-size: 11px; padding: 8px; }
+            #content { background: #081426; }
             #navButton {
-                color: #d7e2f1; background: transparent; border: 0;
-                border-radius: 8px; padding: 12px; text-align: right;
-                font-size: 14px;
+                color: #d7e7f7; background: transparent; border: 1px solid transparent;
+                border-radius: 9px; padding: 12px 10px; text-align: right;
+                font-size: 13px; font-weight: 600;
             }
-            #navButton:hover { background: #20314a; color: #58e1c1; }
+            #navButton:hover { background: #173452; color: #55e4f4; }
+            #navButton:checked { background: #087fa5; color: white; border: 1px solid #18c5e5; }
             #pageTitle { font-size: 27px; font-weight: 700; color: #f2f6fc; }
             #muted { color: #93a6bd; font-size: 14px; }
             #metricCard {
