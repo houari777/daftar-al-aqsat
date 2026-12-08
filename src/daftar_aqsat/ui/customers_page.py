@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from pathlib import Path
+from daftar_aqsat.ui.customer_profile import CustomerProfileDialog
 from daftar_aqsat.services.customers import (
     CustomerService, CustomerValidationError, DuplicateNationalIdError,
 )
@@ -57,6 +59,8 @@ class CustomerDialog(QDialog):
 class CustomersPage(QWidget):
     def __init__(self, database_path, parent=None):
         super().__init__(parent)
+        self.database_path = Path(database_path)
+        self.data_directory = self.database_path.parent
         self.service = CustomerService(database_path)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         layout = QVBoxLayout(self)
@@ -75,10 +79,13 @@ class CustomersPage(QWidget):
         edit_button.clicked.connect(self.edit_selected)
         delete_button = QPushButton("حذف")
         delete_button.clicked.connect(self.delete_selected)
+        profile_button = QPushButton("الملف والوثائق والراتب")
+        profile_button.clicked.connect(self.open_profile)
         toolbar.addWidget(self.search_input, 1)
         toolbar.addWidget(add_button)
         toolbar.addWidget(edit_button)
         toolbar.addWidget(delete_button)
+        toolbar.addWidget(profile_button)
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, 6)
@@ -166,3 +173,13 @@ class CustomersPage(QWidget):
             QMessageBox.warning(self, "لا يمكن الحذف", str(exc))
         except Exception as exc:
             QMessageBox.critical(self, "خطأ", f"تعذر حذف الزبون.\n{exc}")
+
+    def open_profile(self):
+        customer_id = self._selected_customer_id()
+        if customer_id is None:
+            return
+        customer = self.service.get(customer_id)
+        dialog = CustomerProfileDialog(
+            customer, self.database_path, self.data_directory, self
+        )
+        dialog.exec()
