@@ -15,6 +15,8 @@ class ReportsPage(QWidget):
             ("تقرير جميع الأقساط غير المسددة",lambda p:self.service.installments(p,False)),
             ("تقرير الأقساط المتأخرة",lambda p:self.service.installments(p,True)),
             ("تقرير ديون الموردين",self.service.supplier_balances),
+            ("تقرير المبيعات النقدية والمرتجعات",self.service.cash_sales),
+            ("تقرير إغلاقات الصندوق والفروقات",self.service.cash_sessions),
         ]:
             btn=QPushButton(label); btn.clicked.connect(lambda checked=False,f=fn,n=label:self.export(f,n)); root.addWidget(btn)
         root.addStretch(1)
