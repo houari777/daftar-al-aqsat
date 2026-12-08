@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
+    QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QInputDialog,
 )
@@ -46,8 +46,8 @@ class CustomerProfileDialog(QDialog):
         root.addLayout(doc_bar)
         self.docs_table = QTableWidget(0, 3)
         self.docs_table.setHorizontalHeaderLabels(["نوع الوثيقة", "اسم الملف", "حالة OCR"])
-        self.docs_table.setSelectionBehavior(self.docs_table.SelectionBehavior.SelectRows)
-        self.docs_table.setSelectionMode(self.docs_table.SelectionMode.SingleSelection)
+        self.docs_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.docs_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.docs_table.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.docs_table, 1)
 
