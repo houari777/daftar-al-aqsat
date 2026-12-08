@@ -15,6 +15,7 @@ from daftar_aqsat.ui.products_page import ProductsPage
 from daftar_aqsat.ui.contracts_page import ContractsPage
 from daftar_aqsat.ui.cashbox_page import CashboxPage
 from daftar_aqsat.ui.suppliers_page import SuppliersPage
+from daftar_aqsat.ui.settings_page import SettingsPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -81,6 +82,9 @@ class MainWindow(QMainWindow):
                 continue
             if index == 6:
                 self.pages.addWidget(CashboxPage(self.database_path))
+                continue
+            if index == 8:
+                self.pages.addWidget(SettingsPage(self.database_path))
                 continue
 
             page = QWidget()
