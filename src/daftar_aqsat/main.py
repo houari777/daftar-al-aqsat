@@ -14,6 +14,7 @@ from daftar_aqsat.ui.customers_page import CustomersPage
 from daftar_aqsat.ui.products_page import ProductsPage
 from daftar_aqsat.ui.contracts_page import ContractsPage
 from daftar_aqsat.ui.cashbox_page import CashboxPage
+from daftar_aqsat.ui.suppliers_page import SuppliersPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -74,6 +75,9 @@ class MainWindow(QMainWindow):
                 continue
             if index == 3:
                 self.pages.addWidget(ContractsPage(self.database_path))
+                continue
+            if index == 5:
+                self.pages.addWidget(SuppliersPage(self.database_path))
                 continue
             if index == 6:
                 self.pages.addWidget(CashboxPage(self.database_path))
