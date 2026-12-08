@@ -1,0 +1,46 @@
+"""Local user accounts, Argon2 password hashes and audit events."""
+from pathlib import Path
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError, VerificationError
+from daftar_aqsat.database.connection import connect
+
+
+class UserService:
+    ROLES={"owner","manager","cashier","viewer"}
+    def __init__(self,database_path):
+        self.database_path=Path(database_path); self.hasher=PasswordHasher()
+
+    def count(self):
+        with connect(self.database_path) as db:return db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+    def create(self,username,password,role="owner"):
+        username=username.strip()
+        if len(username)<3:raise ValueError("اسم المستخدم يجب أن يتكون من 3 أحرف على الأقل.")
+        if len(password)<10:raise ValueError("كلمة المرور يجب أن تتكون من 10 أحرف على الأقل.")
+        if role not in self.ROLES:raise ValueError("الدور غير صالح.")
+        with connect(self.database_path) as db:
+            cur=db.execute("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
+                (username,self.hasher.hash(password),role))
+            return int(cur.lastrowid)
+
+    def authenticate(self,username,password):
+        with connect(self.database_path) as db:
+            user=db.execute("SELECT * FROM users WHERE username=? AND active=1",(username.strip(),)).fetchone()
+        if user is None:return None
+        try:self.hasher.verify(user["password_hash"],password)
+        except (VerifyMismatchError,VerificationError):return None
+        return {k:user[k] for k in ("id","username","role","active")}
+
+    def list(self):
+        with connect(self.database_path) as db:
+            return [dict(x) for x in db.execute("SELECT id,username,role,active,created_at FROM users ORDER BY id")]
+
+    def set_active(self,user_id,active):
+        with connect(self.database_path) as db:
+            cur=db.execute("UPDATE users SET active=? WHERE id=?",(int(bool(active)),user_id))
+            if not cur.rowcount:raise LookupError("المستخدم غير موجود.")
+
+    def audit(self,user_id,action,entity_type,entity_id=None,details=""):
+        with connect(self.database_path) as db:
+            db.execute("INSERT INTO audit_log(user_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?)",
+                (user_id,action,entity_type,entity_id,details))
