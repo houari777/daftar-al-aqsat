@@ -1,4 +1,5 @@
 """Product catalog and auditable stock movements; prices use integer DZD."""
+from __future__ import annotations
 from pathlib import Path
 import sqlite3
 
