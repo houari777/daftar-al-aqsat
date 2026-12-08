@@ -48,3 +48,20 @@ class ReportService:
                 COALESCE(SUM(p.paid_da),0) AS paid,COALESCE(SUM(p.total_da-p.paid_da),0) AS balance
                 FROM suppliers s LEFT JOIN purchases p ON p.supplier_id=s.id GROUP BY s.id ORDER BY s.name""").fetchall()
         return self._write(path,"أرصدة الموردين",["المورد","الهاتف","إجمالي المشتريات","المدفوع","الدين المتبقي"],rows)
+
+    def cash_sales(self,path):
+        with connect(self.database_path) as db:
+            rows=db.execute("""SELECT s.sale_number,s.sale_date,cu.full_name,s.total_da,
+                COALESCE(SUM(r.refund_amount_da),0) AS refunded,
+                s.total_da-COALESCE(SUM(r.refund_amount_da),0) AS net
+                FROM cash_sales s JOIN customers cu ON cu.id=s.customer_id
+                LEFT JOIN cash_sale_returns r ON r.sale_id=s.id
+                GROUP BY s.id ORDER BY s.sale_date DESC""").fetchall()
+        return self._write(path,"تقرير المبيعات النقدية",["رقم البيع","التاريخ","الزبون","الإجمالي","المسترجع","الصافي"],rows)
+
+    def cash_sessions(self,path):
+        with connect(self.database_path) as db:
+            rows=db.execute("""SELECT id,opened_at,closed_at,opening_balance_da,
+                expected_balance_da,actual_balance_da,difference_da,status
+                FROM cash_sessions ORDER BY id DESC""").fetchall()
+        return self._write(path,"تقرير إغلاقات الصندوق",["رقم الجلسة","الفتح","الإغلاق","رصيد الافتتاح","النظري","الفعلي","الفرق","الحالة"],rows)
