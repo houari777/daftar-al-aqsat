@@ -60,6 +60,12 @@ class MainWindow(QMainWindow):
         side_layout.addSpacing(18)
 
         self.pages = QStackedWidget()
+        allowed_pages = {
+            "owner": set(range(12)),
+            "manager": set(range(10)) | {11},
+            "cashier": {0, 1, 2, 3, 4, 6, 7, 11},
+            "viewer": {0, 7},
+        }.get(self.current_user["role"], {0, 7})
         sections = [
             ("لوحة القيادة", "نظرة عامة على نشاط المحل والتحصيلات والتنبيهات"),
             ("الزبائن والملفات", "إدارة بيانات الزبائن والوثائق الشخصية"),
@@ -78,6 +84,7 @@ class MainWindow(QMainWindow):
             button = QPushButton(title)
             button.setObjectName("navButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setVisible(index in allowed_pages)
             button.clicked.connect(lambda checked=False, i=index: self.pages.setCurrentIndex(i))
             side_layout.addWidget(button)
 
@@ -113,7 +120,6 @@ class MainWindow(QMainWindow):
                 continue
             if index == 10:
                 self.pages.addWidget(UsersPage(self.database_path, self.current_user))
-                button.setVisible(self.current_user["role"] == "owner")
                 continue
             if index == 11:
                 self.pages.addWidget(SalesPage(self.database_path))
