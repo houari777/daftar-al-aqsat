@@ -7,3 +7,4 @@ reportlab>=4.2
 platformdirs>=4.2
 argon2-cffi>=23.1
 pytest>=8.0
+pyinstaller>=6.10,<7
