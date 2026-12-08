@@ -47,17 +47,25 @@ class PaymentService:
                     raise PaymentValidationError("هذا القسط مسدد بالكامل.")
                 if amount_da > balance:
                     raise PaymentValidationError(f"المبلغ يتجاوز المتبقي للقسط ({balance:,} دج).")
+                cash_session_id = None
+                if payment_method == "cash":
+                    cash_session = db.execute(
+                        "SELECT id FROM cash_sessions WHERE status='open' ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                    if cash_session is None:
+                        raise PaymentValidationError("افتح الصندوق قبل تسجيل تحصيل نقدي.")
+                    cash_session_id = cash_session["id"]
                 sequence = db.execute(
                     "SELECT COUNT(*)+1 AS n FROM payments"
                 ).fetchone()["n"]
                 receipt = f"REC-{datetime.now():%Y%m%d}-{sequence:06d}"
                 cur = db.execute(
                     """INSERT INTO payments
-                    (contract_id, installment_id, customer_id, receipt_number,
+                    (contract_id, installment_id, customer_id, cash_session_id, receipt_number,
                      payment_date, amount_da, payment_method, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (installment["contract_id"], installment_id, installment["customer_id"],
-                     receipt, paid_at, amount_da, payment_method, notes),
+                     cash_session_id, receipt, paid_at, amount_da, payment_method, notes),
                 )
                 new_paid = already_paid + amount_da
                 status = "paid" if new_paid == installment["amount_due_da"] else "partial"
