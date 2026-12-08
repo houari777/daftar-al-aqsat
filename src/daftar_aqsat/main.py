@@ -21,6 +21,7 @@ from daftar_aqsat.ui.reports_page import ReportsPage
 from daftar_aqsat.ui.warranties_page import WarrantiesPage
 from daftar_aqsat.ui.users_page import UsersPage
 from daftar_aqsat.services.users import UserService
+from daftar_aqsat.ui.dashboard_page import DashboardPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -77,6 +78,9 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, i=index: self.pages.setCurrentIndex(i))
             side_layout.addWidget(button)
 
+            if index == 0:
+                self.pages.addWidget(DashboardPage(self.database_path))
+                continue
             if index == 1:
                 self.pages.addWidget(CustomersPage(self.database_path))
                 continue
@@ -116,22 +120,7 @@ class MainWindow(QMainWindow):
             page_layout.addWidget(description)
             page_layout.addSpacing(24)
 
-            if index == 0:
-                for metric in (
-                    "إجمالي العقود النشطة: —",
-                    "التحصيلات اليوم: — دج",
-                    "الأقساط المتأخرة: —",
-                    "قيمة المخزون: — دج",
-                ):
-                    card = QFrame()
-                    card.setObjectName("metricCard")
-                    card_layout = QVBoxLayout(card)
-                    card_layout.addWidget(QLabel(metric))
-                    page_layout.addWidget(card)
-            else:
-                note = QLabel("سيتم ربط هذه الشاشة بقاعدة البيانات في المرحلة التالية.")
-                note.setObjectName("muted")
-                page_layout.addWidget(note)
+
 
             page_layout.addStretch(1)
             self.pages.addWidget(page)
