@@ -107,14 +107,18 @@ class SalaryService:
                 WHERE customer_id=? ORDER BY salary_month DESC LIMIT 3""",
                 (customer_id,),
             ).fetchall()
+            # Monthly commitments are taken from the latest available salary slip,
+            # not summed across three slips (which would count the same loan three times).
             deductions = db.execute(
                 """SELECT d.description, d.amount_da, d.confirmed
-                FROM salary_deductions d JOIN salary_slips s ON s.id=d.salary_slip_id
-                WHERE s.customer_id=? AND s.salary_month IN (
-                  SELECT salary_month FROM salary_slips WHERE customer_id=?
-                  ORDER BY salary_month DESC LIMIT 3
+                FROM salary_deductions d
+                JOIN salary_slips s ON s.id=d.salary_slip_id
+                WHERE s.id=(
+                  SELECT id FROM salary_slips
+                  WHERE customer_id=? AND confirmed=1
+                  ORDER BY salary_month DESC LIMIT 1
                 ) AND d.is_monthly_commitment=1""",
-                (customer_id, customer_id),
+                (customer_id,),
             ).fetchall()
         months = [
             SalaryMonth(row["salary_month"], row["net_salary_da"], bool(row["confirmed"]))
