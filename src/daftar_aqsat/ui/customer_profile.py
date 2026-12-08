@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from daftar_aqsat.services.documents import DocumentService, DocumentStorageError
 from daftar_aqsat.services.salaries import SalaryService, SalaryValidationError
 from daftar_aqsat.services.ocr import LocalOCR, OCRError
+from daftar_aqsat.services.settings import SettingsService
 
 
 class CustomerProfileDialog(QDialog):
@@ -120,7 +121,8 @@ class CustomerProfileDialog(QDialog):
             return
         try:
             source = self.documents.resolve(document["relative_path"])
-            extracted = LocalOCR().extract(source)
+            tesseract_cmd = SettingsService(self.salaries.database_path).get('tesseract_cmd') or None
+            extracted = LocalOCR(tesseract_cmd=tesseract_cmd).extract(source)
             edited, ok = QInputDialog.getMultiLineText(
                 self, "مراجعة نص OCR",
                 "راجع النص المستخرج وصحح الأخطاء قبل تأكيده:",
