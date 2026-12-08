@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Build outputs
+build/
+dist/
+*.spec
+
+# Local application data - NEVER commit customer records
+ data/
+*.sqlite
+*.sqlite3
+*.db
+backups/
+documents/
+scans/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
