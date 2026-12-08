@@ -1,10 +1,12 @@
 """Cash POS and returns management screen."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QMessageBox,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QSpinBox,QInputDialog
+from PySide6.QtCore import Qt,QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QMessageBox,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QSpinBox,QInputDialog,QFileDialog
 from daftar_aqsat.services.sales import SalesService,SalesValidationError
 from daftar_aqsat.services.customers import CustomerService
 from daftar_aqsat.services.products import ProductService
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.receipts import ReceiptService
 
 
 class SaleDialog(QDialog):
@@ -41,10 +43,10 @@ class SaleDialog(QDialog):
 
 class SalesPage(QWidget):
     def __init__(self,database_path,parent=None):
-        super().__init__(parent); self.db=database_path; self.sales=SalesService(database_path); self.customers=CustomerService(database_path); self.products=ProductService(database_path); self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        super().__init__(parent); self.db=database_path; self.sales=SalesService(database_path); self.receipts=ReceiptService(database_path); self.customers=CustomerService(database_path); self.products=ProductService(database_path); self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root=QVBoxLayout(self); title=QLabel("نقطة البيع النقدي والمرتجعات"); title.setObjectName("pageTitle"); root.addWidget(title)
-        bar=QHBoxLayout(); add=QPushButton("＋ بيع جديد"); add.clicked.connect(self.new_sale); ret=QPushButton("إرجاع سلعة من البيع المحدد"); ret.clicked.connect(self.return_sale_item); refresh=QPushButton("تحديث"); refresh.clicked.connect(self.refresh)
-        bar.addWidget(add); bar.addWidget(ret); bar.addWidget(refresh); root.addLayout(bar)
+        bar=QHBoxLayout(); add=QPushButton("＋ بيع جديد"); add.clicked.connect(self.new_sale); ret=QPushButton("إرجاع سلعة من البيع المحدد"); ret.clicked.connect(self.return_sale_item); receipt=QPushButton("طباعة وصل البيع"); receipt.clicked.connect(self.export_receipt); refresh=QPushButton("تحديث"); refresh.clicked.connect(self.refresh)
+        bar.addWidget(add); bar.addWidget(ret); bar.addWidget(receipt); bar.addWidget(refresh); root.addLayout(bar)
         self.table=QTableWidget(0,6); self.table.setHorizontalHeaderLabels(["رقم البيع","التاريخ","الزبون","الإجمالي","المسترجع","الحالة"]); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); root.addWidget(self.table); self.refresh()
 
     def refresh(self):
@@ -63,6 +65,19 @@ class SalesPage(QWidget):
             sid=self.sales.create_sale(d.customer.currentData(),d.items(),d.method.currentData())
             self.refresh(); QMessageBox.information(self,"تم البيع",f"تم تسجيل البيع رقم #{sid} وتحديث المخزون.")
         except (SalesValidationError,ValueError) as e:QMessageBox.warning(self,"تعذر البيع",str(e))
+
+    def export_receipt(self):
+        row=self.table.currentRow()
+        if row<0:QMessageBox.information(self,'اختيار بيع','حدد عملية البيع أولاً.'); return
+        sale_id=self.table.item(row,0).data(Qt.ItemDataRole.UserRole)
+        sale=next((x for x in self.sales.list_sales() if x['id']==sale_id),None)
+        if sale is None:return
+        path,_=QFileDialog.getSaveFileName(self,'حفظ وصل البيع',sale['sale_number']+'.pdf','PDF (*.pdf)')
+        if not path:return
+        try:
+            output=self.receipts.export_pos_pdf(sale_id,path)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(output.resolve())))
+        except Exception as exc:QMessageBox.critical(self,'تعذر إنشاء الوصل',str(exc))
 
     def return_sale_item(self):
         row=self.table.currentRow()
