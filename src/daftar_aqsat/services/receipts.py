@@ -69,3 +69,54 @@ class ReceiptService:
         c.drawCentredString(width / 2, 45, rtl("شكراً لثقتكم"))
         c.save()
         return target
+
+    def export_pos_pdf(self, sale_id: int, output_path: str | Path) -> Path:
+        with connect(self.database_path) as db:
+            sale = db.execute(
+                """SELECT s.*, cu.full_name, cu.phone, cp.receipt_number, cp.payment_method
+                FROM cash_sales s JOIN customers cu ON cu.id=s.customer_id
+                JOIN cash_sale_payments cp ON cp.sale_id=s.id
+                WHERE s.id=? ORDER BY cp.id DESC LIMIT 1""", (sale_id,)
+            ).fetchone()
+            items = db.execute(
+                "SELECT description,quantity,unit_price_da FROM cash_sale_items WHERE sale_id=?",
+                (sale_id,),
+            ).fetchall()
+        if sale is None:
+            raise ValueError("عملية البيع غير موجودة.")
+        target = Path(output_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        font_path = next((p for p in (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/tahoma.ttf")) if p.exists()), None)
+        if font_path is None:
+            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
+        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+        def rtl(value):
+            return get_display(arabic_reshaper.reshape(str(value)))
+        c = canvas.Canvas(str(target), pagesize=A5)
+        width, height = A5
+        c.setTitle(f"POS {sale['sale_number']}")
+        c.setFont("ReceiptArabic", 16)
+        c.drawCentredString(width/2, height-42, rtl("وصل بيع نقدي"))
+        c.setFont("ReceiptArabic", 10)
+        lines = [
+            f"رقم البيع: {sale['sale_number']}",
+            f"رقم الوصل: {sale['receipt_number']}",
+            f"التاريخ: {sale['sale_date']}",
+            f"الزبون: {sale['full_name']}",
+            f"الهاتف: {sale.get('phone') or '-'}",
+            "تفاصيل السلع:",
+        ]
+        y = height-78
+        for line in lines:
+            c.drawRightString(width-35,y,rtl(line)); y-=22
+        for item in items:
+            line=f"{item['description']} — {item['quantity']} × {item['unit_price_da']:,} دج"
+            c.drawRightString(width-35,y,rtl(line)); y-=20
+            if y<90:
+                c.showPage(); c.setFont("ReceiptArabic",10); y=height-45
+        c.setFont("ReceiptArabic",12)
+        c.drawRightString(width-35,y-5,rtl(f"الإجمالي: {sale['total_da']:,} دج"))
+        c.line(35,65,width-35,65); c.setFont("ReceiptArabic",10)
+        c.drawCentredString(width/2,45,rtl("شكراً لثقتكم")); c.save()
+        return target
+
