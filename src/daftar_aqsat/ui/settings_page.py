@@ -2,7 +2,7 @@
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox,QLineEdit,QFormLayout
-from daftar_aqsat.database.connection import backup_database, restore_database
+from daftar_aqsat.database.connection import backup_application, restore_application
 from daftar_aqsat.services.settings import SettingsService
 
 
@@ -33,20 +33,20 @@ class SettingsPage(QWidget):
         QMessageBox.information(self,"تم الحفظ","تم حفظ إعدادات المحل محلياً.")
 
     def create_backup(self):
-        path,_=QFileDialog.getSaveFileName(self,"حفظ النسخة الاحتياطية","daftar-backup.sqlite3","SQLite (*.sqlite3 *.db)")
+        path,_=QFileDialog.getSaveFileName(self,"حفظ النسخة الاحتياطية","daftar-backup.zip","Backup archive (*.zip)")
         if not path:return
         try:
-            backup_database(self.database_path,path)
+            backup_application(self.database_path,self.database_path.parent,path)
             QMessageBox.information(self,"اكتملت العملية",f"تم إنشاء النسخة الاحتياطية في:\n{path}")
         except Exception as exc: QMessageBox.critical(self,"فشل النسخ",str(exc))
 
     def restore_backup(self):
-        path,_=QFileDialog.getOpenFileName(self,"اختيار النسخة الاحتياطية","","SQLite (*.sqlite3 *.db)")
+        path,_=QFileDialog.getOpenFileName(self,"اختيار النسخة الاحتياطية","","Backup archive (*.zip)")
         if not path:return
         answer=QMessageBox.warning(self,"تأكيد الاسترجاع","سيتم استبدال قاعدة البيانات الحالية. أنشئ نسخة احتياطية أولاً. هل تريد المتابعة؟",
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
         if answer!=QMessageBox.StandardButton.Yes:return
         try:
-            restore_database(path,self.database_path)
-            QMessageBox.information(self,"اكتمل الاسترجاع","تم استرجاع قاعدة البيانات بنجاح. أعد تشغيل التطبيق لتحديث جميع الشاشات.")
+            restore_application(path,self.database_path,self.database_path.parent)
+            QMessageBox.information(self,"اكتمل الاسترجاع","تم استرجاع قاعدة البيانات والوثائق بنجاح. أعد تشغيل التطبيق لتحديث جميع الشاشات.")
         except Exception as exc: QMessageBox.critical(self,"فشل الاسترجاع",str(exc))
