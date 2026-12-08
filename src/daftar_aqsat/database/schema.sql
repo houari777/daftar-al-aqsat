@@ -203,6 +203,10 @@ CREATE TABLE IF NOT EXISTS app_settings (
   setting_value TEXT NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_national_id_unique
+  ON customers(national_id)
+  WHERE national_id IS NOT NULL AND trim(national_id) <> '';
+
 CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(full_name);
 CREATE INDEX IF NOT EXISTS idx_documents_customer ON customer_documents(customer_id);
 CREATE INDEX IF NOT EXISTS idx_slips_customer_month ON salary_slips(customer_id, salary_month);
