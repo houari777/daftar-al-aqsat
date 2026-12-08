@@ -22,24 +22,47 @@ class SupplierDialog(QDialog):
 
 class PurchaseDialog(QDialog):
     def __init__(self,suppliers,products,parent=None):
-        super().__init__(parent); self.setWindowTitle("فاتورة شراء"); self.setMinimumWidth(450); self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        form=QFormLayout(self)
-        self.supplier=QComboBox()
-        for s in suppliers: self.supplier.addItem(s["name"],s["id"])
-        self.product=QComboBox()
-        for p in products: self.product.addItem(f'{p["name"]} (المخزون {p["quantity_on_hand"]})',p["id"])
-        self.quantity=QSpinBox(); self.quantity.setRange(1,100000); self.quantity.setValue(1)
-        self.cost=QSpinBox(); self.cost.setRange(0,2000000000); self.cost.setSuffix(" دج")
-        self.paid=QSpinBox(); self.paid.setRange(0,2000000000); self.paid.setSuffix(" دج")
-        self.invoice=QLineEdit(); self.notes=QLineEdit()
+        super().__init__(parent); self.setWindowTitle("فاتورة شراء"); self.setMinimumSize(700,520); self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.products=products
+        form=QVBoxLayout(self)
+        top=QFormLayout(); self.supplier=QComboBox()
+        for s in suppliers:self.supplier.addItem(s["name"],s["id"])
+        self.invoice=QLineEdit(); self.paid=QSpinBox(); self.paid.setRange(0,2000000000); self.paid.setSuffix(" دج")
         self.method=QComboBox()
-        for label,key in [("نقداً","cash"),("تحويل بنكي","bank_transfer"),("صك","cheque"),("أخرى","other")]: self.method.addItem(label,key)
-        form.addRow("المورد",self.supplier); form.addRow("المنتج",self.product)
-        form.addRow("الكمية",self.quantity); form.addRow("تكلفة الوحدة",self.cost)
-        form.addRow("المبلغ المدفوع",self.paid); form.addRow("رقم الفاتورة",self.invoice)
-        form.addRow("طريقة الدفع",self.method); form.addRow("ملاحظات",self.notes)
+        for label,key in [("نقداً","cash"),("تحويل بنكي","bank_transfer"),("صك","cheque"),("أخرى","other")]:self.method.addItem(label,key)
+        self.notes=QLineEdit()
+        top.addRow("المورد",self.supplier); top.addRow("رقم الفاتورة",self.invoice)
+        top.addRow("المبلغ المدفوع",self.paid); top.addRow("طريقة الدفع",self.method); top.addRow("ملاحظات",self.notes)
+        form.addLayout(top)
+        form.addWidget(QLabel("بنود الفاتورة — يمكن إضافة عدة منتجات"))
+        self.lines=QTableWidget(0,3); self.lines.setHorizontalHeaderLabels(["المنتج","الكمية","تكلفة الوحدة"])
+        self.lines.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); form.addWidget(self.lines)
+        buttons_row=QHBoxLayout(); add=QPushButton("＋ إضافة صنف"); add.clicked.connect(self.add_line)
+        remove=QPushButton("حذف الصنف المحدد"); remove.clicked.connect(self.remove_line)
+        buttons_row.addWidget(add); buttons_row.addWidget(remove); form.addLayout(buttons_row)
+        self.add_line()
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); form.addRow(buttons)
+        buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); form.addWidget(buttons)
+
+    def add_line(self):
+        row=self.lines.rowCount(); self.lines.insertRow(row)
+        product=QComboBox()
+        for p in self.products:product.addItem(p["name"],p["id"])
+        quantity=QSpinBox(); quantity.setRange(1,100000); quantity.setValue(1)
+        cost=QSpinBox(); cost.setRange(0,2000000000); cost.setSuffix(" دج")
+        self.lines.setCellWidget(row,0,product); self.lines.setCellWidget(row,1,quantity); self.lines.setCellWidget(row,2,cost)
+
+    def remove_line(self):
+        row=self.lines.currentRow()
+        if row>=0:self.lines.removeRow(row)
+
+    def items(self):
+        result=[]
+        for row in range(self.lines.rowCount()):
+            product=self.lines.cellWidget(row,0); quantity=self.lines.cellWidget(row,1); cost=self.lines.cellWidget(row,2)
+            if product and quantity and cost:
+                result.append({"product_id":product.currentData(),"quantity":quantity.value(),"unit_cost_da":cost.value()})
+        return result
 
 
 class SuppliersPage(QWidget):
@@ -85,7 +108,7 @@ class SuppliersPage(QWidget):
         d=PurchaseDialog(suppliers,products,self)
         if d.exec()!=QDialog.DialogCode.Accepted:return
         try:
-            self.purchases.create(d.supplier.currentData(),[{"product_id":d.product.currentData(),"quantity":d.quantity.value(),"unit_cost_da":d.cost.value()}],
+            self.purchases.create(d.supplier.currentData(),d.items(),
                 d.invoice.text(),paid_da=d.paid.value(),notes=d.notes.text(),payment_method=d.method.currentData())
             self.refresh()
         except (PurchaseValidationError,ValueError) as e:QMessageBox.warning(self,"فاتورة الشراء",str(e))
