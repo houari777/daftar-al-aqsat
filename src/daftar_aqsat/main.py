@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from daftar_aqsat.database.connection import initialize_database
 from daftar_aqsat.ui.customers_page import CustomersPage
 from daftar_aqsat.ui.products_page import ProductsPage
+from daftar_aqsat.ui.contracts_page import ContractsPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -69,6 +70,9 @@ class MainWindow(QMainWindow):
                 continue
             if index == 2:
                 self.pages.addWidget(ProductsPage(self.database_path))
+                continue
+            if index == 3:
+                self.pages.addWidget(ContractsPage(self.database_path))
                 continue
 
             page = QWidget()
