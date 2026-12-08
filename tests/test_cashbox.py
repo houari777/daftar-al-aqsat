@@ -14,6 +14,7 @@ def make_db(tmp_path):
     schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
     initialize_database(db, schema)
     customer = CustomerService(db).create("زبون الصندوق")
+    CashboxService(db).open_session(5000)
     product = ProductService(db).create("غسالة", installment_price_da=90000, opening_quantity=2)
     contract = ContractService(db).create(customer.id, product, 1, 10000, 2, "2026-02-01", "2026-01-01")
     installment = ContractService(db).installments(contract)[0]["id"]
@@ -23,7 +24,7 @@ def make_db(tmp_path):
 def test_cash_session_summary_and_close_difference(tmp_path):
     db, installment = make_db(tmp_path)
     cash = CashboxService(db)
-    session_id = cash.open_session(5000)
+    session_id = cash.current_session()["id"]
     PaymentService(db).collect(installment, 10000)
     cash.add_expense(1500, "نقل", "نقل سلعة")
     result = cash.close_session(13500)
