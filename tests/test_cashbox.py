@@ -27,8 +27,8 @@ def test_cash_session_summary_and_close_difference(tmp_path):
     session_id = cash.current_session()["id"]
     PaymentService(db).collect(installment, 10000)
     cash.add_expense(1500, "نقل", "نقل سلعة")
-    result = cash.close_session(13500)
-    assert result["expected_balance_da"] == 13500
+    result = cash.close_session(23500)
+    assert result["expected_balance_da"] == 23500
     assert result["difference_da"] == 0
     with connect(db) as conn:
         assert conn.execute("SELECT status FROM cash_sessions WHERE id=?", (session_id,)).fetchone()[0] == "closed"
@@ -37,12 +37,13 @@ def test_cash_session_summary_and_close_difference(tmp_path):
 def test_prevent_two_open_cash_sessions(tmp_path):
     db, _ = make_db(tmp_path)
     cash = CashboxService(db)
-    cash.open_session(0)
     with pytest.raises(CashboxError):
         cash.open_session(100)
 
 
 def test_cash_expense_requires_open_session(tmp_path):
     db, _ = make_db(tmp_path)
+    cash = CashboxService(db)
+    cash.close_session(15000)
     with pytest.raises(CashboxError):
-        CashboxService(db).add_expense(500, "كهرباء")
+        cash.add_expense(500, "كهرباء")
