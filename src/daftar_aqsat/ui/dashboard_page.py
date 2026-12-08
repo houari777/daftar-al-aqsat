@@ -16,13 +16,13 @@ class DashboardPage(QWidget):
         with connect(self.db) as db:
             metrics=[
                 ("العقود النشطة",db.execute("SELECT COUNT(*) FROM contracts WHERE status='active'").fetchone()[0]),
-                ("تحصيلات اليوم",db.execute("SELECT COALESCE(SUM(amount_da),0) FROM payments WHERE date(payment_date)=date('now','localtime')").fetchone()[0]),
+                ("تحصيلات اليوم",db.execute("SELECT (SELECT COALESCE(SUM(amount_da),0) FROM payments WHERE date(payment_date)=date('now','localtime')) + (SELECT COALESCE(SUM(amount_da),0) FROM cash_sale_payments WHERE date(payment_date)=date('now','localtime'))").fetchone()[0]),
                 ("الأقساط المتأخرة",db.execute("SELECT COUNT(*) FROM installments i JOIN contracts c ON c.id=i.contract_id WHERE c.status='active' AND i.status NOT IN ('paid','waived') AND i.due_date<date('now','localtime')").fetchone()[0]),
                 ("قيمة المخزون بسعر الشراء",db.execute("SELECT COALESCE(SUM(quantity_on_hand*purchase_price_da),0) FROM products WHERE active=1").fetchone()[0]),
                 ("ديون الموردين",db.execute("SELECT COALESCE(SUM(total_da-paid_da),0) FROM purchases").fetchone()[0]),
                 ("عدد الزبائن",db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]),
                 ("عدد المنتجات",db.execute("SELECT COUNT(*) FROM products WHERE active=1").fetchone()[0]),
-                ("الدفعات النقدية اليوم",db.execute("SELECT COALESCE(SUM(amount_da),0) FROM payments WHERE payment_method='cash' AND date(payment_date)=date('now','localtime')").fetchone()[0]),
+                ("الدفعات النقدية اليوم",db.execute("SELECT (SELECT COALESCE(SUM(amount_da),0) FROM payments WHERE payment_method='cash' AND date(payment_date)=date('now','localtime')) + (SELECT COALESCE(SUM(amount_da),0) FROM cash_sale_payments WHERE payment_method='cash' AND date(payment_date)=date('now','localtime'))").fetchone()[0]),
             ]
         while self.grid.count():
             item=self.grid.takeAt(0)
