@@ -109,6 +109,10 @@ def restore_application(backup_path: str | Path, database_path: str | Path, data
         data_root.mkdir(parents=True, exist_ok=True)
         current_docs = data_root / "documents"
         old_docs = staging / "documents_previous"
+        had_database = target_db.is_file()
+        previous_db = staging / "database_previous.sqlite3"
+        if had_database:
+            backup_database(target_db, previous_db)
         if current_docs.exists():
             shutil.move(str(current_docs), str(old_docs))
         try:
@@ -116,8 +120,17 @@ def restore_application(backup_path: str | Path, database_path: str | Path, data
             if docs_staged.exists():
                 shutil.copytree(docs_staged, current_docs)
         except Exception:
+            # Roll back both resources: a successful DB restore followed by a
+            # failed documents copy must never leave a mixed application state.
             if current_docs.exists():
                 shutil.rmtree(current_docs)
             if old_docs.exists():
                 shutil.move(str(old_docs), str(current_docs))
+            if had_database:
+                restore_database(previous_db, target_db)
+            else:
+                for suffix in ("", "-wal", "-shm"):
+                    candidate = Path(str(target_db) + suffix)
+                    if candidate.exists():
+                        candidate.unlink()
             raise
