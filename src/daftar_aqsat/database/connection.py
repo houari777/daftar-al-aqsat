@@ -99,9 +99,12 @@ def restore_application(backup_path: str | Path, database_path: str | Path, data
                 raise ValueError("ملف النسخة لا يحتوي على قاعدة البيانات.")
             archive.extractall(staging)
         db_copy = staging / "database.sqlite3"
-        with sqlite3.connect(db_copy) as check:
+        check = sqlite3.connect(db_copy)
+        try:
             if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("قاعدة البيانات داخل النسخة الاحتياطية تالفة.")
+        finally:
+            check.close()
         docs_staged = staging / "documents"
         data_root.mkdir(parents=True, exist_ok=True)
         current_docs = data_root / "documents"
