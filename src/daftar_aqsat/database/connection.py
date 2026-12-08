@@ -44,3 +44,67 @@ def restore_database(backup_path: str | Path, database_path: str | Path) -> None
             raise sqlite3.DatabaseError("ملف النسخة الاحتياطية تالف ولا يمكن استرجاعه.")
         with sqlite3.connect(target_path) as target:
             source.backup(target)
+
+
+def backup_application(database_path: str | Path, data_directory: str | Path, backup_path: str | Path) -> Path:
+    """Archive a consistent SQLite backup together with private document scans."""
+    import tempfile
+    import zipfile
+    data_root = Path(data_directory)
+    target = Path(backup_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp:
+        db_copy = Path(temp) / "database.sqlite3"
+        backup_database(database_path, db_copy)
+        with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.write(db_copy, "database.sqlite3")
+            documents = data_root / "documents"
+            if documents.is_dir():
+                for file_path in documents.rglob("*"):
+                    if file_path.is_file():
+                        archive.write(file_path, file_path.relative_to(data_root).as_posix())
+    return target
+
+
+def restore_application(backup_path: str | Path, database_path: str | Path, data_directory: str | Path) -> None:
+    """Safely restore a verified app archive, including local customer documents."""
+    import shutil
+    import tempfile
+    import zipfile
+    archive_path = Path(backup_path)
+    data_root = Path(data_directory)
+    target_db = Path(database_path)
+    if not archive_path.is_file():
+        raise FileNotFoundError("ملف النسخة الاحتياطية غير موجود.")
+    with tempfile.TemporaryDirectory() as temp:
+        staging = Path(temp)
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            for member in archive.infolist():
+                name = Path(member.filename)
+                if name.is_absolute() or ".." in name.parts or not (
+                    member.filename == "database.sqlite3" or member.filename.startswith("documents/")
+                ):
+                    raise ValueError("يحتوي ملف النسخة الاحتياطية على مسار غير آمن.")
+            if "database.sqlite3" not in archive.namelist():
+                raise ValueError("ملف النسخة لا يحتوي على قاعدة البيانات.")
+            archive.extractall(staging)
+        db_copy = staging / "database.sqlite3"
+        with sqlite3.connect(db_copy) as check:
+            if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("قاعدة البيانات داخل النسخة الاحتياطية تالفة.")
+        docs_staged = staging / "documents"
+        data_root.mkdir(parents=True, exist_ok=True)
+        current_docs = data_root / "documents"
+        old_docs = staging / "documents_previous"
+        if current_docs.exists():
+            shutil.move(str(current_docs), str(old_docs))
+        try:
+            restore_database(db_copy, target_db)
+            if docs_staged.exists():
+                shutil.copytree(docs_staged, current_docs)
+        except Exception:
+            if current_docs.exists():
+                shutil.rmtree(current_docs)
+            if old_docs.exists():
+                shutil.move(str(old_docs), str(current_docs))
+            raise
