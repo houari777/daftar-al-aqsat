@@ -15,6 +15,7 @@ def setup_store(tmp_path):
     schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
     initialize_database(db, schema)
     customer = CustomerService(db).create("زبون تجريبي")
+    CashboxService(db).open_session(0)
     product_id = ProductService(db).create(
         "ثلاجة", installment_price_da=100000, opening_quantity=3
     )
