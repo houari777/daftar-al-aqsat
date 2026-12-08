@@ -8,6 +8,7 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.settings import SettingsService
 
 
 class ReceiptService:
@@ -46,10 +47,15 @@ class ReceiptService:
             return get_display(arabic_reshaper.reshape(str(value)))
         c = canvas.Canvas(str(target), pagesize=A5)
         width, height = A5
+        shop = SettingsService(self.database_path).all()
         c.setTitle(f"Receipt {payment['receipt_number']}")
+        c.setFont(font_name, 13)
+        c.drawCentredString(width / 2, height - 32, rtl(shop.get("shop_name") or "دفتر الأقساط"))
         c.setFont(font_name, 16)
-        c.drawCentredString(width / 2, height - 45, rtl("وصل قبض"))
+        c.drawCentredString(width / 2, height - 55, rtl("وصل قبض"))
         c.setFont(font_name, 10)
+        if shop.get("shop_phone"):
+            c.drawRightString(width - 35, height - 72, rtl("الهاتف: " + shop["shop_phone"]))
         lines = [
             f"رقم الوصل: {payment['receipt_number']}",
             f"التاريخ: {payment['payment_date']}",
@@ -61,7 +67,7 @@ class ReceiptService:
             f"طريقة الدفع: {payment['payment_method']}",
             f"ملاحظات: {payment.get('notes') or '-'}",
         ]
-        y = height - 85
+        y = height - 100
         for line in lines:
             c.drawRightString(width - 35, y, rtl(line))
             y -= 27
@@ -95,10 +101,15 @@ class ReceiptService:
             return get_display(arabic_reshaper.reshape(str(value)))
         c = canvas.Canvas(str(target), pagesize=A5)
         width, height = A5
+        shop = SettingsService(self.database_path).all()
         c.setTitle(f"POS {sale['sale_number']}")
+        c.setFont("ReceiptArabic", 13)
+        c.drawCentredString(width/2, height-30, rtl(shop.get("shop_name") or "دفتر الأقساط"))
         c.setFont("ReceiptArabic", 16)
-        c.drawCentredString(width/2, height-42, rtl("وصل بيع نقدي"))
+        c.drawCentredString(width/2, height-52, rtl("وصل بيع نقدي"))
         c.setFont("ReceiptArabic", 10)
+        if shop.get("shop_phone"):
+            c.drawRightString(width-35,height-68,rtl("الهاتف: "+shop["shop_phone"]))
         lines = [
             f"رقم البيع: {sale['sale_number']}",
             f"رقم الوصل: {sale['receipt_number']}",
@@ -107,7 +118,7 @@ class ReceiptService:
             f"الهاتف: {sale.get('phone') or '-'}",
             "تفاصيل السلع:",
         ]
-        y = height-78
+        y = height-92
         for line in lines:
             c.drawRightString(width-35,y,rtl(line)); y-=22
         for item in items:
