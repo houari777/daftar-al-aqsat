@@ -84,6 +84,7 @@ class ReceiptService:
             ).fetchall()
         if sale is None:
             raise ValueError("عملية البيع غير موجودة.")
+        sale = dict(sale)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         font_path = next((p for p in (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/tahoma.ttf")) if p.exists()), None)
