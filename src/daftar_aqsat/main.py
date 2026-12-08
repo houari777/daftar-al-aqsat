@@ -23,6 +23,7 @@ from daftar_aqsat.ui.users_page import UsersPage
 from daftar_aqsat.services.users import UserService
 from daftar_aqsat.ui.dashboard_page import DashboardPage
 from daftar_aqsat.ui.payments_page import PaymentsPage
+from daftar_aqsat.ui.sales_page import SalesPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -71,6 +72,7 @@ class MainWindow(QMainWindow):
             ("الإعدادات والنسخ الاحتياطي", "إعدادات التطبيق وحماية البيانات"),
             ("الضمان وخدمة ما بعد البيع", "متابعة ضمان السلع ومطالبات الصيانة"),
             ("المستخدمون والصلاحيات", "إدارة حسابات الموظفين وسجل التدقيق"),
+            ("نقطة البيع والمرتجعات", "البيع النقدي وإرجاع السلع واسترداد المبالغ"),
         ]
         for index, (title, subtitle) in enumerate(sections):
             button = QPushButton(title)
@@ -112,6 +114,9 @@ class MainWindow(QMainWindow):
             if index == 10:
                 self.pages.addWidget(UsersPage(self.database_path, self.current_user))
                 button.setVisible(self.current_user["role"] == "owner")
+                continue
+            if index == 11:
+                self.pages.addWidget(SalesPage(self.database_path))
                 continue
 
             page = QWidget()
