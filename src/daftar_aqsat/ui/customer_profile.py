@@ -6,11 +6,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
-    QVBoxLayout,
+    QVBoxLayout, QInputDialog,
 )
 
 from daftar_aqsat.services.documents import DocumentService, DocumentStorageError
 from daftar_aqsat.services.salaries import SalaryService, SalaryValidationError
+from daftar_aqsat.services.ocr import LocalOCR, OCRError
 
 
 class CustomerProfileDialog(QDialog):
@@ -37,11 +38,16 @@ class CustomerProfileDialog(QDialog):
             self.doc_type.addItem(label, key)
         add_doc = QPushButton("إضافة وثيقة من الجهاز")
         add_doc.clicked.connect(self.add_document)
+        ocr_btn = QPushButton("استخراج النص OCR")
+        ocr_btn.clicked.connect(self.run_ocr)
         doc_bar.addWidget(self.doc_type, 1)
         doc_bar.addWidget(add_doc)
+        doc_bar.addWidget(ocr_btn)
         root.addLayout(doc_bar)
         self.docs_table = QTableWidget(0, 3)
         self.docs_table.setHorizontalHeaderLabels(["نوع الوثيقة", "اسم الملف", "حالة OCR"])
+        self.docs_table.setSelectionBehavior(self.docs_table.SelectionBehavior.SelectRows)
+        self.docs_table.setSelectionMode(self.docs_table.SelectionMode.SingleSelection)
         self.docs_table.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.docs_table, 1)
 
@@ -103,13 +109,43 @@ class CustomerProfileDialog(QDialog):
         except (DocumentStorageError, OSError) as exc:
             QMessageBox.warning(self, "تعذر حفظ الوثيقة", str(exc))
 
+    def run_ocr(self):
+        row_index = self.docs_table.currentRow()
+        if row_index < 0:
+            QMessageBox.information(self, "اختيار وثيقة", "حدد الوثيقة المراد تحليلها.")
+            return
+        document_id = self.docs_table.item(row_index, 0).data(Qt.ItemDataRole.UserRole)
+        document = next((x for x in self.documents.list_for_customer(self.customer.id) if x["id"] == document_id), None)
+        if document is None:
+            return
+        try:
+            source = self.documents.resolve(document["relative_path"])
+            extracted = LocalOCR().extract(source)
+            edited, ok = QInputDialog.getMultiLineText(
+                self, "مراجعة نص OCR",
+                "راجع النص المستخرج وصحح الأخطاء قبل تأكيده:",
+                extracted
+            )
+            if not ok:
+                self.documents.save_ocr_result(document_id, extracted, reviewed=False)
+                return
+            self.documents.save_ocr_result(document_id, edited, reviewed=True)
+            self.refresh_documents()
+            QMessageBox.information(self, "تمت المراجعة", "تم حفظ النص بعد تأكيد المراجعة البشرية.")
+        except OCRError as exc:
+            QMessageBox.warning(self, "تعذر تشغيل OCR", str(exc))
+        except Exception as exc:
+            QMessageBox.warning(self, "خطأ", str(exc))
+
     def refresh_documents(self):
         rows = self.documents.list_for_customer(self.customer.id)
         self.docs_table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             values = (row["document_type"], row["original_name"] or "—", row["ocr_status"])
             for j, value in enumerate(values):
-                self.docs_table.setItem(i, j, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                cell.setData(Qt.ItemDataRole.UserRole, row["id"])
+                self.docs_table.setItem(i, j, cell)
 
     def save_salary(self):
         try:
