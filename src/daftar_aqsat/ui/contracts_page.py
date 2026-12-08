@@ -2,6 +2,10 @@
 from datetime import date
 from pathlib import Path
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFormLayout,
@@ -14,6 +18,7 @@ from daftar_aqsat.services.customers import CustomerService
 from daftar_aqsat.services.products import ProductService
 from daftar_aqsat.services.contracts import ContractService, ContractValidationError
 from daftar_aqsat.services.payments import PaymentService, PaymentValidationError
+from daftar_aqsat.services.receipts import ReceiptService
 
 
 class NewContractDialog(QDialog):
@@ -66,6 +71,7 @@ class ContractsPage(QWidget):
         self.products = ProductService(database_path)
         self.contracts = ContractService(database_path)
         self.payments = PaymentService(database_path)
+        self.receipts = ReceiptService(database_path)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root = QVBoxLayout(self)
         title = QLabel("عقود التقسيط والتحصيل")
@@ -113,7 +119,10 @@ class ContractsPage(QWidget):
         action = QHBoxLayout()
         collect = QPushButton("تسجيل تحصيل للقسط المحدد")
         collect.clicked.connect(self.collect_payment)
+        receipt = QPushButton("طباعة آخر وصل للزبون")
+        receipt.clicked.connect(self.export_latest_receipt)
         action.addWidget(collect)
+        action.addWidget(receipt)
         root.addLayout(action)
         self.status = QLabel("اختر عقداً لعرض الأقساط.")
         root.addWidget(self.status)
@@ -190,6 +199,26 @@ class ContractsPage(QWidget):
             QMessageBox.information(self, "تم إنشاء العقد", "تم إنشاء العقد وجدولة الأقساط وحجز الكمية من المخزون.")
         except (ContractValidationError, ValueError) as exc:
             QMessageBox.warning(self, "تعذر إنشاء العقد", str(exc))
+
+    def export_latest_receipt(self):
+        contract_id = self.selected_contract_id()
+        if contract_id is None:
+            QMessageBox.information(self, 'اختر عقداً', 'حدد العقد أولاً.')
+            return
+        rows = [p for p in self.payments.list() if p.get('contract_id') == contract_id]
+        if not rows:
+            QMessageBox.information(self, 'لا توجد وصولات', 'لا توجد دفعات مسجلة لهذا العقد.')
+            return
+        payment = rows[0]
+        default_name = payment['receipt_number'] + '.pdf'
+        path, _ = QFileDialog.getSaveFileName(self, 'حفظ وصل القبض', default_name, 'PDF (*.pdf)')
+        if not path:
+            return
+        try:
+            output = self.receipts.export_pdf(payment['id'], path)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(output.resolve())))
+        except Exception as exc:
+            QMessageBox.warning(self, 'تعذر إنشاء الوصل', str(exc))
 
     def collect_payment(self):
         row = self.installment_table.currentRow()
