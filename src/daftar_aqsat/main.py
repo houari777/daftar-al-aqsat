@@ -17,6 +17,7 @@ from daftar_aqsat.ui.cashbox_page import CashboxPage
 from daftar_aqsat.ui.suppliers_page import SuppliersPage
 from daftar_aqsat.ui.settings_page import SettingsPage
 from daftar_aqsat.ui.reports_page import ReportsPage
+from daftar_aqsat.ui.warranties_page import WarrantiesPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -61,6 +62,7 @@ class MainWindow(QMainWindow):
             ("الصندوق والمصاريف", "فتح الصندوق وإغلاقه ومتابعة المصاريف"),
             ("التقارير", "تقارير النشاط والتصدير والطباعة"),
             ("الإعدادات والنسخ الاحتياطي", "إعدادات التطبيق وحماية البيانات"),
+            ("الضمان وخدمة ما بعد البيع", "متابعة ضمان السلع ومطالبات الصيانة"),
         ]
         for index, (title, subtitle) in enumerate(sections):
             button = QPushButton(title)
@@ -89,6 +91,9 @@ class MainWindow(QMainWindow):
                 continue
             if index == 8:
                 self.pages.addWidget(SettingsPage(self.database_path))
+                continue
+            if index == 9:
+                self.pages.addWidget(WarrantiesPage(self.database_path))
                 continue
 
             page = QWidget()
