@@ -214,3 +214,17 @@ CREATE INDEX IF NOT EXISTS idx_contracts_customer ON contracts(customer_id);
 CREATE INDEX IF NOT EXISTS idx_installments_due ON installments(due_date, status);
 CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(payment_date);
 CREATE INDEX IF NOT EXISTS idx_stock_product_date ON stock_movements(product_id, movement_date);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id INTEGER PRIMARY KEY,
+  purchase_id INTEGER NOT NULL REFERENCES purchases(id),
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  cash_session_id INTEGER REFERENCES cash_sessions(id),
+  payment_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  amount_da INTEGER NOT NULL CHECK(amount_da > 0),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other')),
+  receipt_number TEXT NOT NULL UNIQUE,
+  notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id, payment_date);
+CREATE INDEX IF NOT EXISTS idx_purchases_supplier_date ON purchases(supplier_id, purchase_date);
