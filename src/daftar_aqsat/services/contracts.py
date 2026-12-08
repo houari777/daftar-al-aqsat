@@ -1,6 +1,6 @@
 """Installment contract creation with atomic stock reservation and schedules."""
 from calendar import monthrange
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 import sqlite3
 
@@ -104,6 +104,20 @@ class ContractService:
                         (contract_id, installment_no, due_date, amount_due_da, status)
                         VALUES (?, ?, ?, ?, 'pending')""",
                         (contract_id, index + 1, due.isoformat(), amount),
+                    )
+                # The down payment is recorded as a payment too, so contract
+                # balances, receipts and the cash ledger can reconcile later.
+                if down_payment_da:
+                    receipt_seq = db.execute("SELECT COUNT(*)+1 AS n FROM payments").fetchone()["n"]
+                    db.execute(
+                        """INSERT INTO payments
+                        (contract_id, customer_id, receipt_number, payment_date,
+                         amount_da, payment_method, notes)
+                        VALUES (?, ?, ?, ?, ?, 'cash', ?)""",
+                        (contract_id, customer_id,
+                         f"REC-{datetime.now():%Y%m%d}-{receipt_seq:06d}",
+                         datetime.now().isoformat(sep=" ", timespec="seconds"),
+                         down_payment_da, "دفعة أولى عند إنشاء العقد"),
                     )
                 return contract_id
         except sqlite3.IntegrityError as exc:
