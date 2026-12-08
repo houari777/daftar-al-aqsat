@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
 )
@@ -59,7 +59,9 @@ class CustomerProfileDialog(QDialog):
         self.commitment.setRange(0, 2_000_000_000)
         self.commitment.setPrefix("التزام شهري: ")
         self.commitment.setSuffix(" دج")
-        save = QPushButton("حفظ كمسودة")
+        self.confirm_salary = QCheckBox("راجعت كشف الراتب وأؤكد صحة البيانات المدخلة")
+        root.addWidget(self.confirm_salary)
+        save = QPushButton("حفظ كشف الراتب")
         save.clicked.connect(self.save_salary)
         salary_bar.addWidget(self.month)
         salary_bar.addWidget(self.net, 1)
@@ -113,16 +115,19 @@ class CustomerProfileDialog(QDialog):
         try:
             slip_id = self.salaries.save_slip(
                 self.customer.id, self.month.date().toString("yyyy-MM"),
-                self.net.value(), confirmed=False,
+                self.net.value(), confirmed=self.confirm_salary.isChecked(),
             )
             if self.commitment.value():
+                from daftar_aqsat.database.connection import connect
+                with connect(self.salaries.database_path) as db:
+                    db.execute("DELETE FROM salary_deductions WHERE salary_slip_id=? AND description=?", (slip_id, "التزام شهري مدخل يدوياً"))
                 self.salaries.add_deduction(
                     slip_id, "التزام شهري مدخل يدوياً", self.commitment.value(),
-                    is_monthly_commitment=True, confirmed=False,
+                    is_monthly_commitment=True, confirmed=self.confirm_salary.isChecked(),
                 )
             QMessageBox.information(
                 self, "تم الحفظ",
-                "حُفظ الكشف كمسودة غير مؤكدة. يجب مراجعته وتأكيده قبل التقييم.",
+                "تم حفظ الكشف بعد المراجعة والتأكيد." if self.confirm_salary.isChecked() else "حُفظ الكشف كمسودة غير مؤكدة. يجب مراجعته وتأكيده قبل التقييم.",
             )
             self.refresh_salaries()
         except (SalaryValidationError, ValueError) as exc:
