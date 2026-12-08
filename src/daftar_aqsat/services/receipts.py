@@ -1,0 +1,62 @@
+"""PDF receipt generation for customer payments."""
+from pathlib import Path
+from reportlab.lib.pagesizes import A5
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+from daftar_aqsat.database.connection import connect
+
+
+class ReceiptService:
+    def __init__(self, database_path: str | Path):
+        self.database_path = Path(database_path)
+
+    def get_payment(self, payment_id: int) -> dict:
+        with connect(self.database_path) as db:
+            row = db.execute(
+                """SELECT p.*, cu.full_name, cu.phone, c.contract_number,
+                   i.installment_no
+                FROM payments p JOIN customers cu ON cu.id=p.customer_id
+                LEFT JOIN contracts c ON c.id=p.contract_id
+                LEFT JOIN installments i ON i.id=p.installment_id
+                WHERE p.id=?""", (payment_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError("عملية التحصيل غير موجودة.")
+        return dict(row)
+
+    def export_pdf(self, payment_id: int, output_path: str | Path) -> Path:
+        payment = self.get_payment(payment_id)
+        target = Path(output_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        font_path = Path("C:/Windows/Fonts/arial.ttf")
+        font_name = "Helvetica"
+        if font_path.exists():
+            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+            font_name = "ReceiptArabic"
+        c = canvas.Canvas(str(target), pagesize=A5)
+        width, height = A5
+        c.setTitle(f"Receipt {payment['receipt_number']}")
+        c.setFont(font_name, 16)
+        c.drawCentredString(width / 2, height - 45, "وصل قبض")
+        c.setFont(font_name, 10)
+        lines = [
+            f"رقم الوصل: {payment['receipt_number']}",
+            f"التاريخ: {payment['payment_date']}",
+            f"الزبون: {payment['full_name']}",
+            f"الهاتف: {payment.get('phone') or '-'}",
+            f"العقد: {payment.get('contract_number') or '-'}",
+            f"رقم القسط: {payment.get('installment_no') or 'دفعة أولى'}",
+            f"المبلغ: {payment['amount_da']:,} دج",
+            f"طريقة الدفع: {payment['payment_method']}",
+            f"ملاحظات: {payment.get('notes') or '-'}",
+        ]
+        y = height - 85
+        for line in lines:
+            c.drawRightString(width - 35, y, line)
+            y -= 27
+        c.line(35, 65, width - 35, 65)
+        c.drawCentredString(width / 2, 45, "شكراً لثقتكم")
+        c.save()
+        return target
