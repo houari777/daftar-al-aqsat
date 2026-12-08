@@ -5,8 +5,9 @@ import sys
 from platformdirs import user_data_dir
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+    QStackedWidget, QVBoxLayout, QWidget, QDialog, QFormLayout, QLineEdit,
+    QDialogButtonBox, QMessageBox,
 )
 
 from daftar_aqsat.database.connection import initialize_database
@@ -18,6 +19,8 @@ from daftar_aqsat.ui.suppliers_page import SuppliersPage
 from daftar_aqsat.ui.settings_page import SettingsPage
 from daftar_aqsat.ui.reports_page import ReportsPage
 from daftar_aqsat.ui.warranties_page import WarrantiesPage
+from daftar_aqsat.ui.users_page import UsersPage
+from daftar_aqsat.services.users import UserService
 
 
 APP_NAME = "دفتر الأقساط"
@@ -26,13 +29,14 @@ BASE_DIR = Path(__file__).resolve().parent
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, database_path: Path):
+    def __init__(self, database_path: Path, current_user: dict):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1280, 800)
         self.setMinimumSize(980, 640)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.database_path = database_path
+        self.current_user = current_user
         self._build_ui()
 
     def _build_ui(self):
@@ -49,6 +53,7 @@ class MainWindow(QMainWindow):
         brand.setObjectName("brand")
         side_layout.addWidget(brand)
         side_layout.addWidget(QLabel("نظام تسيير المحل"))
+        side_layout.addWidget(QLabel("المستخدم: " + self.current_user["username"]))
         side_layout.addSpacing(18)
 
         self.pages = QStackedWidget()
@@ -63,6 +68,7 @@ class MainWindow(QMainWindow):
             ("التقارير", "تقارير النشاط والتصدير والطباعة"),
             ("الإعدادات والنسخ الاحتياطي", "إعدادات التطبيق وحماية البيانات"),
             ("الضمان وخدمة ما بعد البيع", "متابعة ضمان السلع ومطالبات الصيانة"),
+            ("المستخدمون والصلاحيات", "إدارة حسابات الموظفين وسجل التدقيق"),
         ]
         for index, (title, subtitle) in enumerate(sections):
             button = QPushButton(title)
@@ -94,6 +100,10 @@ class MainWindow(QMainWindow):
                 continue
             if index == 9:
                 self.pages.addWidget(WarrantiesPage(self.database_path))
+                continue
+            if index == 10:
+                self.pages.addWidget(UsersPage(self.database_path, self.current_user))
+                button.setVisible(self.current_user["role"] == "owner")
                 continue
 
             page = QWidget()
@@ -158,6 +168,31 @@ class MainWindow(QMainWindow):
         """)
 
 
+class AccountDialog(QDialog):
+    def __init__(self, first_run=False, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("إنشاء حساب المالك" if first_run else "تسجيل الدخول")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        form = QFormLayout(self)
+        self.username = QLineEdit()
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.confirm = QLineEdit()
+        self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow("اسم المستخدم", self.username)
+        form.addRow("كلمة المرور", self.password)
+        if first_run:
+            form.addRow("تأكيد كلمة المرور", self.confirm)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+        self.first_run = first_run
+
+    def values(self):
+        return self.username.text().strip(), self.password.text(), self.confirm.text()
+
+
 def main():
     data_dir = Path(user_data_dir(APP_NAME, APP_VENDOR))
     database_path = data_dir / "daftar_al_aqsat.sqlite3"
@@ -166,7 +201,29 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    window = MainWindow(database_path)
+    users = UserService(database_path)
+    first_run = users.count() == 0
+    dialog = AccountDialog(first_run)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return 0
+    username, password, confirmation = dialog.values()
+    if first_run:
+        if password != confirmation:
+            QMessageBox.warning(None, "كلمة المرور", "كلمتا المرور غير متطابقتين.")
+            return 1
+        try:
+            user_id = users.create(username, password, "owner")
+            current_user = {"id": user_id, "username": username, "role": "owner", "active": 1}
+        except Exception as exc:
+            QMessageBox.critical(None, "تعذر إنشاء الحساب", str(exc))
+            return 1
+    else:
+        current_user = users.authenticate(username, password)
+        if current_user is None:
+            QMessageBox.warning(None, "تسجيل الدخول", "اسم المستخدم أو كلمة المرور غير صحيحة.")
+            return 1
+    users.audit(current_user["id"], "login", "user", current_user["id"], "تسجيل دخول ناجح")
+    window = MainWindow(database_path, current_user)
     window.show()
     return app.exec()
 
