@@ -120,8 +120,17 @@ class CashboxPage(QWidget):
                 sp.amount_da, -sp.amount_da FROM supplier_payments sp
                 JOIN suppliers s ON s.id=sp.supplier_id
                 WHERE sp.cash_session_id=? AND sp.payment_method='cash'
+                UNION ALL
+                SELECT cp.payment_date, 'بيع نقدي', cp.receipt_number, cu.full_name,
+                cp.amount_da, cp.amount_da FROM cash_sale_payments cp JOIN customers cu ON cu.id=cp.customer_id
+                WHERE cp.cash_session_id=? AND cp.payment_method='cash'
+                UNION ALL
+                SELECT cr.return_date, 'استرداد نقدي', CAST(cr.id AS TEXT), cs.sale_number,
+                cr.refund_amount_da, -cr.refund_amount_da FROM cash_sale_returns cr
+                JOIN cash_sales cs ON cs.id=cr.sale_id
+                WHERE cr.cash_session_id=? AND cr.refund_method='cash'
                 ORDER BY movement_date DESC""",
-                (session["id"], session["id"], session["id"])
+                (session["id"], session["id"], session["id"], session["id"], session["id"])
             ).fetchall()
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
