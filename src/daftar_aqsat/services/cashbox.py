@@ -73,10 +73,15 @@ class CashboxService:
                 "SELECT COALESCE(SUM(amount_da),0) AS total FROM expenses WHERE cash_session_id=?",
                 (session["id"],),
             ).fetchone()["total"]
-            expected = session["opening_balance_da"] + incoming - expenses
+            supplier_paid = db.execute(
+                "SELECT COALESCE(SUM(amount_da),0) AS total FROM supplier_payments WHERE cash_session_id=? AND payment_method='cash'",
+                (session["id"],),
+            ).fetchone()["total"]
+            expected = session["opening_balance_da"] + incoming - expenses - supplier_paid
             return {
                 "session": dict(session), "cash_in_da": incoming,
-                "expenses_da": expenses, "expected_balance_da": expected,
+                "expenses_da": expenses, "supplier_payments_da": supplier_paid,
+                "expected_balance_da": expected,
             }
 
     def close_session(self, actual_balance_da: int) -> dict:
@@ -96,7 +101,11 @@ class CashboxService:
                 "SELECT COALESCE(SUM(amount_da),0) AS total FROM expenses WHERE cash_session_id=?",
                 (session["id"],),
             ).fetchone()["total"]
-            expected = session["opening_balance_da"] + incoming - expenses
+            supplier_paid = db.execute(
+                "SELECT COALESCE(SUM(amount_da),0) AS total FROM supplier_payments WHERE cash_session_id=? AND payment_method='cash'",
+                (session["id"],),
+            ).fetchone()["total"]
+            expected = session["opening_balance_da"] + incoming - expenses - supplier_paid
             difference = actual_balance_da - expected
             db.execute(
                 """UPDATE cash_sessions SET closed_at=?, expected_balance_da=?,
@@ -107,6 +116,6 @@ class CashboxService:
             return {
                 "session_id": session["id"], "opening_balance_da": session["opening_balance_da"],
                 "cash_in_da": incoming, "expenses_da": expenses,
-                "expected_balance_da": expected, "actual_balance_da": actual_balance_da,
+                "supplier_payments_da": supplier_paid, "expected_balance_da": expected, "actual_balance_da": actual_balance_da,
                 "difference_da": difference,
             }
