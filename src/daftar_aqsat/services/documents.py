@@ -90,3 +90,13 @@ class DocumentService:
                 (customer_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def save_ocr_result(self, document_id: int, extracted_text: str, reviewed: bool = False) -> None:
+        status = "reviewed" if reviewed else "pending"
+        with connect(self.database_path) as db:
+            cur = db.execute(
+                "UPDATE customer_documents SET ocr_text=?, ocr_status=?, verified_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END WHERE id=?",
+                (extracted_text, status, int(reviewed), document_id),
+            )
+            if cur.rowcount == 0:
+                raise DocumentStorageError("الوثيقة غير موجودة.")
