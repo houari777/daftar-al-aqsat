@@ -1,4 +1,5 @@
 """Payment collection with transactional installment balance updates."""
+from __future__ import annotations
 from pathlib import Path
 import sqlite3
 from datetime import datetime
