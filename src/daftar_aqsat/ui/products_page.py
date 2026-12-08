@@ -1,0 +1,178 @@
+"""Arabic product and stock management screen."""
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QInputDialog,
+)
+
+from daftar_aqsat.services.products import ProductService, ProductValidationError
+
+
+class ProductDialog(QDialog):
+    def __init__(self, product=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("إضافة منتج" if product is None else "تعديل منتج")
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setMinimumWidth(440)
+        form = QFormLayout(self)
+        self.name = QLineEdit(product["name"] if product else "")
+        self.sku = QLineEdit((product["sku"] or "") if product else "")
+        self.category = QLineEdit((product["category"] or "") if product else "")
+        self.purchase = self._spin(product["purchase_price_da"] if product else 0, " دج")
+        self.cash = self._spin(product["cash_price_da"] if product else 0, " دج")
+        self.installment = self._spin(product["installment_price_da"] if product else 0, " دج")
+        self.reorder = self._spin(product["reorder_level"] if product else 0, "")
+        self.opening = self._spin(0, "")
+        form.addRow("اسم المنتج *", self.name)
+        form.addRow("رمز SKU", self.sku)
+        form.addRow("الفئة", self.category)
+        form.addRow("سعر الشراء", self.purchase)
+        form.addRow("سعر البيع نقداً", self.cash)
+        form.addRow("سعر البيع بالتقسيط", self.installment)
+        form.addRow("حد التنبيه", self.reorder)
+        if product is None:
+            form.addRow("الكمية الافتتاحية", self.opening)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    @staticmethod
+    def _spin(value, suffix):
+        field = QSpinBox()
+        field.setRange(0, 2_000_000_000)
+        field.setValue(value)
+        field.setSuffix(suffix)
+        return field
+
+    def values(self):
+        return {
+            "name": self.name.text(), "sku": self.sku.text(),
+            "category": self.category.text(),
+            "purchase_price_da": self.purchase.value(),
+            "cash_price_da": self.cash.value(),
+            "installment_price_da": self.installment.value(),
+            "reorder_level": self.reorder.value(),
+        }
+
+
+class ProductsPage(QWidget):
+    def __init__(self, database_path, parent=None):
+        super().__init__(parent)
+        self.service = ProductService(Path(database_path))
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        root = QVBoxLayout(self)
+        title = QLabel("المنتجات والمخزون")
+        title.setObjectName("pageTitle")
+        root.addWidget(title)
+        bar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("بحث باسم المنتج أو الرمز أو الفئة...")
+        self.search.textChanged.connect(self.refresh)
+        self.low_stock = QCheckBox("المخزون المنخفض فقط")
+        self.low_stock.stateChanged.connect(self.refresh)
+        add = QPushButton("＋ إضافة منتج")
+        add.clicked.connect(self.add_product)
+        edit = QPushButton("تعديل")
+        edit.clicked.connect(self.edit_product)
+        movement = QPushButton("حركة مخزون")
+        movement.clicked.connect(self.stock_movement)
+        bar.addWidget(self.search, 1)
+        bar.addWidget(self.low_stock)
+        bar.addWidget(add)
+        bar.addWidget(edit)
+        bar.addWidget(movement)
+        root.addLayout(bar)
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(
+            ["SKU", "المنتج", "الفئة", "سعر الشراء", "نقداً", "تقسيط", "الكمية"]
+        )
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.doubleClicked.connect(self.edit_product)
+        root.addWidget(self.table, 1)
+        self.status = QLabel()
+        root.addWidget(self.status)
+        self.refresh()
+
+    def refresh(self, *_):
+        products = self.service.list(self.search.text(), self.low_stock.isChecked())
+        self.table.setRowCount(len(products))
+        for i, product in enumerate(products):
+            values = (
+                product["sku"] or "—", product["name"], product["category"] or "—",
+                f'{product["purchase_price_da"]:,} دج',
+                f'{product["cash_price_da"]:,} دج',
+                f'{product["installment_price_da"]:,} دج',
+                str(product["quantity_on_hand"]),
+            )
+            for j, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setData(Qt.ItemDataRole.UserRole, product["id"])
+                self.table.setItem(i, j, cell)
+        self.status.setText(f"عدد المنتجات: {len(products)}")
+
+    def selected_id(self):
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "اختيار منتج", "حدد منتجاً أولاً.")
+            return None
+        return self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+
+    def add_product(self):
+        dialog = ProductDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            values = dialog.values()
+            self.service.create(**values, opening_quantity=dialog.opening.value())
+            self.refresh()
+        except (ProductValidationError, ValueError) as exc:
+            QMessageBox.warning(self, "بيانات غير صحيحة", str(exc))
+
+    def edit_product(self):
+        product_id = self.selected_id()
+        if product_id is None:
+            return
+        product = next((p for p in self.service.list() if p["id"] == product_id), None)
+        if product is None:
+            return
+        dialog = ProductDialog(product, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            self.service.update(product_id, **dialog.values())
+            self.refresh()
+        except (ProductValidationError, ValueError, LookupError) as exc:
+            QMessageBox.warning(self, "تعذر التعديل", str(exc))
+
+    def stock_movement(self):
+        product_id = self.selected_id()
+        if product_id is None:
+            return
+        product = next((p for p in self.service.list() if p["id"] == product_id), None)
+        if product is None:
+            return
+        amount, ok = QInputDialog.getInt(
+            self, "حركة المخزون", "الكمية (موجب للإضافة وسالب للإخراج):", 1, -2_000_000_000, 2_000_000_000
+        )
+        if not ok or amount == 0:
+            return
+        options = ["شراء", "بيع", "مرتجع", "تسوية", "تلف"]
+        label, ok = QInputDialog.getItem(self, "نوع الحركة", "اختر نوع الحركة:", options, 0, False)
+        if not ok:
+            return
+        movement_type = {
+            "شراء": "purchase", "بيع": "sale", "مرتجع": "return",
+            "تسوية": "adjustment", "تلف": "damage",
+        }[label]
+        try:
+            self.service.adjust_stock(product_id, amount, movement_type)
+            self.refresh()
+        except (ProductValidationError, LookupError) as exc:
+            QMessageBox.warning(self, "تعذر تسجيل الحركة", str(exc))
