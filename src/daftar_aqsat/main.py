@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from daftar_aqsat.database.connection import initialize_database
+from daftar_aqsat.ui.customers_page import CustomersPage
 
 
 APP_NAME = "دفتر الأقساط"
@@ -18,12 +19,13 @@ BASE_DIR = Path(__file__).resolve().parent
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, database_path: Path):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1280, 800)
         self.setMinimumSize(980, 640)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.database_path = database_path
         self._build_ui()
 
     def _build_ui(self):
@@ -60,6 +62,10 @@ class MainWindow(QMainWindow):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda checked=False, i=index: self.pages.setCurrentIndex(i))
             side_layout.addWidget(button)
+
+            if index == 1:
+                self.pages.addWidget(CustomersPage(self.database_path))
+                continue
 
             page = QWidget()
             page_layout = QVBoxLayout(page)
@@ -131,7 +137,7 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    window = MainWindow()
+    window = MainWindow(database_path)
     window.show()
     return app.exec()
 
