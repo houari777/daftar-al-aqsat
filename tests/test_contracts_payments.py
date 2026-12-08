@@ -57,3 +57,14 @@ def test_insufficient_stock_rolls_back_contract(tmp_path):
         ContractService(db).create(customer.id, product_id, 9, 0, 3, "2026-02-01", "2026-01-01")
     with connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM contracts").fetchone()[0] == 0
+
+def test_down_payment_is_recorded_as_a_receipt(tmp_path):
+    db, customer, product_id = setup_store(tmp_path)
+    contract_id = ContractService(db).create(
+        customer.id, product_id, 1, 15000, 2, "2026-02-01", "2026-01-01"
+    )
+    receipts = PaymentService(db).list()
+    assert len(receipts) == 1
+    assert receipts[0]["contract_id"] == contract_id
+    assert receipts[0]["amount_da"] == 15000
+    assert receipts[0]["receipt_number"].startswith("REC-")
