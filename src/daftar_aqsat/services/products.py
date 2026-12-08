@@ -97,6 +97,10 @@ class ProductService:
             raise ProductValidationError("يجب أن تكون حركة المخزون كمية صحيحة غير صفرية.")
         if movement_type not in {"purchase", "sale", "return", "adjustment", "damage"}:
             raise ProductValidationError("نوع حركة المخزون غير صالح.")
+        if movement_type in {"purchase", "return"} and quantity_change < 0:
+            raise ProductValidationError("حركة الشراء أو المرتجع يجب أن تزيد المخزون.")
+        if movement_type in {"sale", "damage"} and quantity_change > 0:
+            raise ProductValidationError("حركة البيع أو التلف يجب أن تنقص المخزون.")
         with connect(self.database_path) as db:
             row = db.execute(
                 "SELECT quantity_on_hand FROM products WHERE id=? AND active=1", (product_id,)
