@@ -4,6 +4,8 @@ from reportlab.lib.pagesizes import A5
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
+import arabic_reshaper
+from bidi.algorithm import get_display
 
 from daftar_aqsat.database.connection import connect
 
@@ -30,16 +32,23 @@ class ReceiptService:
         payment = self.get_payment(payment_id)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        font_path = Path("C:/Windows/Fonts/arial.ttf")
-        font_name = "Helvetica"
-        if font_path.exists():
-            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
-            font_name = "ReceiptArabic"
+        font_candidates = [
+            Path("C:/Windows/Fonts/arial.ttf"),
+            Path("C:/Windows/Fonts/tahoma.ttf"),
+            Path("C:/Windows/Fonts/seguiemj.ttf"),
+        ]
+        font_path = next((candidate for candidate in font_candidates if candidate.exists()), None)
+        if font_path is None:
+            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
+        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+        font_name = "ReceiptArabic"
+        def rtl(value):
+            return get_display(arabic_reshaper.reshape(str(value)))
         c = canvas.Canvas(str(target), pagesize=A5)
         width, height = A5
         c.setTitle(f"Receipt {payment['receipt_number']}")
         c.setFont(font_name, 16)
-        c.drawCentredString(width / 2, height - 45, "وصل قبض")
+        c.drawCentredString(width / 2, height - 45, rtl("وصل قبض"))
         c.setFont(font_name, 10)
         lines = [
             f"رقم الوصل: {payment['receipt_number']}",
@@ -54,9 +63,9 @@ class ReceiptService:
         ]
         y = height - 85
         for line in lines:
-            c.drawRightString(width - 35, y, line)
+            c.drawRightString(width - 35, y, rtl(line))
             y -= 27
         c.line(35, 65, width - 35, 65)
-        c.drawCentredString(width / 2, 45, "شكراً لثقتكم")
+        c.drawCentredString(width / 2, 45, rtl("شكراً لثقتكم"))
         c.save()
         return target
