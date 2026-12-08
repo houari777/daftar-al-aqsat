@@ -108,16 +108,18 @@ class ContractService:
                 # The down payment is recorded as a payment too, so contract
                 # balances, receipts and the cash ledger can reconcile later.
                 if down_payment_da:
-                    receipt_seq = db.execute("SELECT COUNT(*)+1 AS n FROM payments").fetchone()["n"]
                     cash_session = db.execute(
                         "SELECT id FROM cash_sessions WHERE status='open' ORDER BY id DESC LIMIT 1"
                     ).fetchone()
+                    if cash_session is None:
+                        raise ContractValidationError("افتح الصندوق قبل إنشاء عقد يتضمن مقدماً نقدياً.")
+                    receipt_seq = db.execute("SELECT COUNT(*)+1 AS n FROM payments").fetchone()["n"]
                     db.execute(
                         """INSERT INTO payments
                         (contract_id, customer_id, cash_session_id, receipt_number, payment_date,
                          amount_da, payment_method, notes)
                         VALUES (?, ?, ?, ?, ?, ?, 'cash', ?)""",
-                        (contract_id, customer_id, cash_session["id"] if cash_session else None,
+                        (contract_id, customer_id, cash_session["id"],
                          f"REC-{datetime.now():%Y%m%d}-{receipt_seq:06d}",
                          datetime.now().isoformat(sep=" ", timespec="seconds"),
                          down_payment_da, "دفعة أولى عند إنشاء العقد"),
