@@ -29,3 +29,18 @@ def backup_database(database_path: str | Path, backup_path: str | Path) -> Path:
         with sqlite3.connect(target_path) as target:
             source.backup(target)
     return target_path
+
+
+def restore_database(backup_path: str | Path, database_path: str | Path) -> None:
+    """Restore a validated SQLite backup atomically through SQLite's backup API."""
+    source_path = Path(backup_path)
+    target_path = Path(database_path)
+    if not source_path.is_file():
+        raise FileNotFoundError("ملف النسخة الاحتياطية غير موجود.")
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(source_path) as source:
+        integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
+        if integrity != "ok":
+            raise sqlite3.DatabaseError("ملف النسخة الاحتياطية تالف ولا يمكن استرجاعه.")
+        with sqlite3.connect(target_path) as target:
+            source.backup(target)
