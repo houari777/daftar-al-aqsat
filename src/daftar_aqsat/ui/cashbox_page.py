@@ -43,8 +43,8 @@ class CashboxPage(QWidget):
         self.summary_label = QLabel()
         self.summary_label.setObjectName("pageTitle")
         root.addWidget(self.summary_label)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["الوصل", "التاريخ", "الزبون", "طريقة الدفع", "المبلغ"])
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["التاريخ", "نوع الحركة", "المرجع", "الطرف / التفاصيل", "المبلغ", "تأثير الصندوق"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
         self.refresh()
@@ -102,19 +102,30 @@ class CashboxPage(QWidget):
             f"الصندوق مفتوح | الافتتاح: {session['opening_balance_da']:,} دج | "
             f"مقبوض نقدي: {summary['cash_in_da']:,} دج | "
             f"المصاريف: {summary['expenses_da']:,} دج | "
+            f"تسديد الموردين: {summary.get('supplier_payments_da', 0):,} دج | "
             f"الرصيد المتوقع: {summary['expected_balance_da']:,} دج"
         )
-        payments = [p for p in self.payments.list() if p["payment_method"] == "cash"]
-        # Keep only receipts belonging to this active drawer session.
         from daftar_aqsat.database.connection import connect
         with connect(self.cash.database_path) as db:
             rows = db.execute(
-                """SELECT p.receipt_number, p.payment_date, cu.full_name,
-                p.payment_method, p.amount_da FROM payments p
-                JOIN customers cu ON cu.id=p.customer_id
-                WHERE p.cash_session_id=? ORDER BY p.id DESC""", (session["id"],)
+                """SELECT p.payment_date AS movement_date, 'قبض زبون' AS movement_type,
+                p.receipt_number AS reference, cu.full_name AS party, p.amount_da AS amount,
+                p.amount_da AS cash_effect FROM payments p JOIN customers cu ON cu.id=p.customer_id
+                WHERE p.cash_session_id=? AND p.payment_method='cash'
+                UNION ALL
+                SELECT e.expense_date, 'مصروف', e.category, COALESCE(e.description,''),
+                e.amount_da, -e.amount_da FROM expenses e WHERE e.cash_session_id=?
+                UNION ALL
+                SELECT sp.payment_date, 'تسديد مورد', sp.receipt_number, s.name,
+                sp.amount_da, -sp.amount_da FROM supplier_payments sp
+                JOIN suppliers s ON s.id=sp.supplier_id
+                WHERE sp.cash_session_id=? AND sp.payment_method='cash'
+                ORDER BY movement_date DESC""",
+                (session["id"], session["id"], session["id"])
             ).fetchall()
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
-            for j, value in enumerate(tuple(row)):
-                self.table.setItem(i, j, QTableWidgetItem(str(value)))
+            values = tuple(row)
+            for j, value in enumerate(values):
+                display = f"{value:,} دج" if j in (4, 5) else str(value)
+                self.table.setItem(i, j, QTableWidgetItem(display))
