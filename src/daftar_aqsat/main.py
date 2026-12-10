@@ -242,6 +242,7 @@ def main():
         if current_user is None:
             QMessageBox.warning(None, "تسجيل الدخول", "اسم المستخدم أو كلمة المرور غير صحيحة.")
             return 1
+    users.set_current_actor(current_user["id"])
     users.audit(current_user["id"], "login", "user", current_user["id"], "تسجيل دخول ناجح")
     window = MainWindow(database_path, current_user)
     window.show()
