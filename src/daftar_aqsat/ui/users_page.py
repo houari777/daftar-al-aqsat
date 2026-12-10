@@ -40,6 +40,7 @@ class UsersPage(QWidget):
         for i,x in enumerate(rows):
             for j,v in enumerate([x["username"],roles.get(x["role"],x["role"]),"نشط" if x["active"] else "معطل",x["created_at"]]):
                 cell=QTableWidgetItem(str(v)); cell.setData(Qt.ItemDataRole.UserRole,x["id"]); self.table.setItem(i,j,cell)
+        self.refresh_audit()
 
     def refresh_audit(self):
         rows=self.service.audit_events()
