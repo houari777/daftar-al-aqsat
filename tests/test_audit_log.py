@@ -62,3 +62,25 @@ def test_automatic_audit_records_authenticated_actor(tmp_path):
         ).fetchone()
 
     assert event["user_id"] == actor_id
+
+
+def test_audit_events_show_actor_and_safe_metadata(tmp_path):
+    from daftar_aqsat.services.users import UserService
+
+    db = tmp_path / "audit-events.sqlite3"
+    schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
+    initialize_database(db, schema)
+    users = UserService(db)
+    actor_id = users.create("auditowner", "long-password-123", "owner")
+    users.set_current_actor(actor_id)
+
+    with connect(db) as conn:
+        cur = conn.execute("INSERT INTO suppliers(name) VALUES(?)", ("مورد ظاهر",))
+        supplier_id = cur.lastrowid
+
+    events = users.audit_events()
+    event = next(x for x in events if x["entity_type"] == "suppliers" and x["entity_id"] == supplier_id)
+    assert event["username"] == "auditowner"
+    assert event["action"] == "insert"
+    assert "مورد ظاهر" not in event["details"]
+    assert len(events) >= 1
