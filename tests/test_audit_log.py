@@ -42,3 +42,23 @@ def test_audit_log_does_not_store_password_hash_or_document_content(tmp_path):
         ).fetchone()["details"]
 
     assert "secret-hash-value" not in details
+
+
+def test_automatic_audit_records_authenticated_actor(tmp_path):
+    from daftar_aqsat.services.users import UserService
+
+    db = tmp_path / "audit-actor.sqlite3"
+    schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
+    initialize_database(db, schema)
+    users = UserService(db)
+    actor_id = users.create("owneractor", "long-password-123", "owner")
+    users.set_current_actor(actor_id)
+
+    with connect(db) as conn:
+        cur = conn.execute("INSERT INTO suppliers(name) VALUES(?)", ("مورد",))
+        event = conn.execute(
+            "SELECT user_id FROM audit_log WHERE entity_type='suppliers' AND entity_id=?",
+            (cur.lastrowid,),
+        ).fetchone()
+
+    assert event["user_id"] == actor_id
