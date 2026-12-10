@@ -40,6 +40,19 @@ class UserService:
             cur=db.execute("UPDATE users SET active=? WHERE id=?",(int(bool(active)),user_id))
             if not cur.rowcount:raise LookupError("المستخدم غير موجود.")
 
+    def set_current_actor(self, user_id):
+        """Set the authenticated user recorded by automatic SQLite audit triggers."""
+        with connect(self.database_path) as db:
+            if user_id is not None:
+                exists = db.execute("SELECT 1 FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
+                if exists is None:
+                    raise LookupError("حساب المستخدم غير موجود أو معطل.")
+            db.execute(
+                "INSERT INTO audit_context(id,user_id) VALUES(1,?) "
+                "ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id",
+                (user_id,),
+            )
+
     def audit(self,user_id,action,entity_type,entity_id=None,details=""):
         with connect(self.database_path) as db:
             db.execute("INSERT INTO audit_log(user_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?)",
