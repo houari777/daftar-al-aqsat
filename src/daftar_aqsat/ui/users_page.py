@@ -19,7 +19,20 @@ class UsersPage(QWidget):
         super().__init__(parent); self.service=UserService(database_path); self.current_user=current_user; self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root=QVBoxLayout(self); title=QLabel("المستخدمون والصلاحيات"); title.setObjectName("pageTitle"); root.addWidget(title)
         row=QHBoxLayout(); add=QPushButton("إضافة مستخدم"); add.clicked.connect(self.add_user); toggle=QPushButton("تفعيل / تعطيل"); toggle.clicked.connect(self.toggle_user); row.addWidget(add); row.addWidget(toggle); root.addLayout(row)
-        self.table=QTableWidget(0,4); self.table.setHorizontalHeaderLabels(["المستخدم","الدور","الحالة","تاريخ الإنشاء"]); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); root.addWidget(self.table); self.refresh()
+        self.table=QTableWidget(0,4); self.table.setHorizontalHeaderLabels(["المستخدم","الدور","الحالة","تاريخ الإنشاء"]); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); self.table.setMaximumHeight(210); root.addWidget(self.table)
+
+        audit_header=QHBoxLayout()
+        audit_title=QLabel("سجل تدقيق العمليات"); audit_title.setObjectName("sectionTitle")
+        audit_refresh=QPushButton("تحديث السجل"); audit_refresh.clicked.connect(self.refresh_audit)
+        audit_header.addWidget(audit_title); audit_header.addStretch(1); audit_header.addWidget(audit_refresh)
+        root.addLayout(audit_header)
+        self.audit_table=QTableWidget(0,6)
+        self.audit_table.setHorizontalHeaderLabels(["التاريخ والوقت","المستخدم","العملية","نوع السجل","رقم السجل","التفاصيل"])
+        self.audit_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.audit_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.audit_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        root.addWidget(self.audit_table,1)
+        self.refresh()
 
     def refresh(self):
         rows=self.service.list(); self.table.setRowCount(len(rows))
@@ -28,10 +41,23 @@ class UsersPage(QWidget):
             for j,v in enumerate([x["username"],roles.get(x["role"],x["role"]),"نشط" if x["active"] else "معطل",x["created_at"]]):
                 cell=QTableWidgetItem(str(v)); cell.setData(Qt.ItemDataRole.UserRole,x["id"]); self.table.setItem(i,j,cell)
 
+    def refresh_audit(self):
+        rows=self.service.audit_events()
+        self.audit_table.setRowCount(len(rows))
+        action_labels={"insert":"إضافة","update":"تعديل","delete":"حذف","login":"تسجيل دخول"}
+        for i,x in enumerate(rows):
+            values=[
+                x["created_at"],x["username"],action_labels.get(x["action"],x["action"]),
+                x["entity_type"],"" if x["entity_id"] is None else str(x["entity_id"]),
+                x["details"] or "",
+            ]
+            for j,value in enumerate(values):
+                self.audit_table.setItem(i,j,QTableWidgetItem(str(value)))
+
     def add_user(self):
         d=NewUserDialog(self)
         if d.exec()!=QDialog.DialogCode.Accepted:return
-        try:self.service.create(d.username.text(),d.password.text(),d.role.currentData()); self.refresh()
+        try:self.service.create(d.username.text(),d.password.text(),d.role.currentData()); self.refresh(); self.refresh_audit()
         except Exception as e:QMessageBox.warning(self,"المستخدم",str(e))
 
     def toggle_user(self):
@@ -41,5 +67,5 @@ class UsersPage(QWidget):
         if uid==self.current_user["id"]:QMessageBox.warning(self,"غير مسموح","لا يمكنك تعطيل حسابك الحالي."); return
         record=next((x for x in self.service.list() if x["id"]==uid),None)
         if record is None:return
-        try:self.service.set_active(uid,not bool(record["active"])); self.refresh()
+        try:self.service.set_active(uid,not bool(record["active"])); self.refresh(); self.refresh_audit()
         except Exception as e:QMessageBox.warning(self,"المستخدم",str(e))
