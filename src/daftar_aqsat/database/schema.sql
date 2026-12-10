@@ -275,372 +275,448 @@ CREATE TABLE IF NOT EXISTS cash_sale_return_items (
 CREATE INDEX IF NOT EXISTS idx_cash_sales_date ON cash_sales(sale_date);
 CREATE INDEX IF NOT EXISTS idx_cash_sale_payments_session ON cash_sale_payments(cash_session_id);
 
+-- Active desktop session identity used by SQLite audit triggers.
+CREATE TABLE IF NOT EXISTS audit_context (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  user_id INTEGER REFERENCES users(id)
+);
+INSERT OR IGNORE INTO audit_context(id, user_id) VALUES(1, NULL);
+
 -- Automatic audit coverage for operational records. Password hashes and document contents are never copied into the audit log.
 
-CREATE TRIGGER IF NOT EXISTS audit_customers_insert AFTER INSERT ON customers
+DROP TRIGGER IF EXISTS audit_customers_insert;
+CREATE TRIGGER audit_customers_insert AFTER INSERT ON customers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','customers',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','customers',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_customers_update AFTER UPDATE ON customers
+DROP TRIGGER IF EXISTS audit_customers_update;
+CREATE TRIGGER audit_customers_update AFTER UPDATE ON customers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','customers',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','customers',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_customers_delete AFTER DELETE ON customers
+DROP TRIGGER IF EXISTS audit_customers_delete;
+CREATE TRIGGER audit_customers_delete AFTER DELETE ON customers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','customers',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_customer_documents_insert AFTER INSERT ON customer_documents
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','customer_documents',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_customer_documents_update AFTER UPDATE ON customer_documents
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','customer_documents',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_customer_documents_delete AFTER DELETE ON customer_documents
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','customer_documents',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','customers',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_salary_slips_insert AFTER INSERT ON salary_slips
+DROP TRIGGER IF EXISTS audit_customer_documents_insert;
+CREATE TRIGGER audit_customer_documents_insert AFTER INSERT ON customer_documents
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','salary_slips',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','customer_documents',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_salary_slips_update AFTER UPDATE ON salary_slips
+DROP TRIGGER IF EXISTS audit_customer_documents_update;
+CREATE TRIGGER audit_customer_documents_update AFTER UPDATE ON customer_documents
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','salary_slips',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','customer_documents',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_salary_slips_delete AFTER DELETE ON salary_slips
+DROP TRIGGER IF EXISTS audit_customer_documents_delete;
+CREATE TRIGGER audit_customer_documents_delete AFTER DELETE ON customer_documents
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','salary_slips',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_salary_deductions_insert AFTER INSERT ON salary_deductions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','salary_deductions',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_salary_deductions_update AFTER UPDATE ON salary_deductions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','salary_deductions',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_salary_deductions_delete AFTER DELETE ON salary_deductions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','salary_deductions',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','customer_documents',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_products_insert AFTER INSERT ON products
+DROP TRIGGER IF EXISTS audit_salary_slips_insert;
+CREATE TRIGGER audit_salary_slips_insert AFTER INSERT ON salary_slips
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','products',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','salary_slips',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_products_update AFTER UPDATE ON products
+DROP TRIGGER IF EXISTS audit_salary_slips_update;
+CREATE TRIGGER audit_salary_slips_update AFTER UPDATE ON salary_slips
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','products',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','salary_slips',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_products_delete AFTER DELETE ON products
+DROP TRIGGER IF EXISTS audit_salary_slips_delete;
+CREATE TRIGGER audit_salary_slips_delete AFTER DELETE ON salary_slips
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','products',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_suppliers_insert AFTER INSERT ON suppliers
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','suppliers',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_suppliers_update AFTER UPDATE ON suppliers
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','suppliers',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_suppliers_delete AFTER DELETE ON suppliers
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','suppliers',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','salary_slips',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_purchases_insert AFTER INSERT ON purchases
+DROP TRIGGER IF EXISTS audit_salary_deductions_insert;
+CREATE TRIGGER audit_salary_deductions_insert AFTER INSERT ON salary_deductions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','purchases',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','salary_deductions',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_purchases_update AFTER UPDATE ON purchases
+DROP TRIGGER IF EXISTS audit_salary_deductions_update;
+CREATE TRIGGER audit_salary_deductions_update AFTER UPDATE ON salary_deductions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','purchases',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','salary_deductions',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_purchases_delete AFTER DELETE ON purchases
+DROP TRIGGER IF EXISTS audit_salary_deductions_delete;
+CREATE TRIGGER audit_salary_deductions_delete AFTER DELETE ON salary_deductions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','purchases',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_purchase_items_insert AFTER INSERT ON purchase_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','purchase_items',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_purchase_items_update AFTER UPDATE ON purchase_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','purchase_items',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_purchase_items_delete AFTER DELETE ON purchase_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','purchase_items',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','salary_deductions',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_contracts_insert AFTER INSERT ON contracts
+DROP TRIGGER IF EXISTS audit_products_insert;
+CREATE TRIGGER audit_products_insert AFTER INSERT ON products
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','contracts',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','products',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_contracts_update AFTER UPDATE ON contracts
+DROP TRIGGER IF EXISTS audit_products_update;
+CREATE TRIGGER audit_products_update AFTER UPDATE ON products
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','contracts',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','products',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_contracts_delete AFTER DELETE ON contracts
+DROP TRIGGER IF EXISTS audit_products_delete;
+CREATE TRIGGER audit_products_delete AFTER DELETE ON products
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','contracts',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_contract_items_insert AFTER INSERT ON contract_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','contract_items',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_contract_items_update AFTER UPDATE ON contract_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','contract_items',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_contract_items_delete AFTER DELETE ON contract_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','contract_items',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','products',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_installments_insert AFTER INSERT ON installments
+DROP TRIGGER IF EXISTS audit_suppliers_insert;
+CREATE TRIGGER audit_suppliers_insert AFTER INSERT ON suppliers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','installments',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','suppliers',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_installments_update AFTER UPDATE ON installments
+DROP TRIGGER IF EXISTS audit_suppliers_update;
+CREATE TRIGGER audit_suppliers_update AFTER UPDATE ON suppliers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','installments',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','suppliers',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_installments_delete AFTER DELETE ON installments
+DROP TRIGGER IF EXISTS audit_suppliers_delete;
+CREATE TRIGGER audit_suppliers_delete AFTER DELETE ON suppliers
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','installments',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_cash_sessions_insert AFTER INSERT ON cash_sessions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sessions',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sessions_update AFTER UPDATE ON cash_sessions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sessions',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sessions_delete AFTER DELETE ON cash_sessions
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sessions',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','suppliers',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_payments_insert AFTER INSERT ON payments
+DROP TRIGGER IF EXISTS audit_purchases_insert;
+CREATE TRIGGER audit_purchases_insert AFTER INSERT ON purchases
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','payments',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','purchases',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_payments_update AFTER UPDATE ON payments
+DROP TRIGGER IF EXISTS audit_purchases_update;
+CREATE TRIGGER audit_purchases_update AFTER UPDATE ON purchases
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','payments',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','purchases',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_payments_delete AFTER DELETE ON payments
+DROP TRIGGER IF EXISTS audit_purchases_delete;
+CREATE TRIGGER audit_purchases_delete AFTER DELETE ON purchases
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','payments',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_expenses_insert AFTER INSERT ON expenses
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','expenses',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_expenses_update AFTER UPDATE ON expenses
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','expenses',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_expenses_delete AFTER DELETE ON expenses
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','expenses',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','purchases',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_stock_movements_insert AFTER INSERT ON stock_movements
+DROP TRIGGER IF EXISTS audit_purchase_items_insert;
+CREATE TRIGGER audit_purchase_items_insert AFTER INSERT ON purchase_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','stock_movements',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','purchase_items',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_stock_movements_update AFTER UPDATE ON stock_movements
+DROP TRIGGER IF EXISTS audit_purchase_items_update;
+CREATE TRIGGER audit_purchase_items_update AFTER UPDATE ON purchase_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','stock_movements',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','purchase_items',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_stock_movements_delete AFTER DELETE ON stock_movements
+DROP TRIGGER IF EXISTS audit_purchase_items_delete;
+CREATE TRIGGER audit_purchase_items_delete AFTER DELETE ON purchase_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','stock_movements',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_warranties_insert AFTER INSERT ON warranties
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','warranties',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_warranties_update AFTER UPDATE ON warranties
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','warranties',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_warranties_delete AFTER DELETE ON warranties
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','warranties',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','purchase_items',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_users_insert AFTER INSERT ON users
+DROP TRIGGER IF EXISTS audit_contracts_insert;
+CREATE TRIGGER audit_contracts_insert AFTER INSERT ON contracts
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','users',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','contracts',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_users_update AFTER UPDATE ON users
+DROP TRIGGER IF EXISTS audit_contracts_update;
+CREATE TRIGGER audit_contracts_update AFTER UPDATE ON contracts
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','users',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','contracts',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_users_delete AFTER DELETE ON users
+DROP TRIGGER IF EXISTS audit_contracts_delete;
+CREATE TRIGGER audit_contracts_delete AFTER DELETE ON contracts
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','users',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_supplier_payments_insert AFTER INSERT ON supplier_payments
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','supplier_payments',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_supplier_payments_update AFTER UPDATE ON supplier_payments
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','supplier_payments',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_supplier_payments_delete AFTER DELETE ON supplier_payments
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','supplier_payments',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','contracts',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_cash_sales_insert AFTER INSERT ON cash_sales
+DROP TRIGGER IF EXISTS audit_contract_items_insert;
+CREATE TRIGGER audit_contract_items_insert AFTER INSERT ON contract_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sales',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','contract_items',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sales_update AFTER UPDATE ON cash_sales
+DROP TRIGGER IF EXISTS audit_contract_items_update;
+CREATE TRIGGER audit_contract_items_update AFTER UPDATE ON contract_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sales',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','contract_items',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sales_delete AFTER DELETE ON cash_sales
+DROP TRIGGER IF EXISTS audit_contract_items_delete;
+CREATE TRIGGER audit_contract_items_delete AFTER DELETE ON contract_items
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sales',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_items_insert AFTER INSERT ON cash_sale_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sale_items',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_items_update AFTER UPDATE ON cash_sale_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sale_items',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_items_delete AFTER DELETE ON cash_sale_items
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sale_items',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','contract_items',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_payments_insert AFTER INSERT ON cash_sale_payments
+DROP TRIGGER IF EXISTS audit_installments_insert;
+CREATE TRIGGER audit_installments_insert AFTER INSERT ON installments
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sale_payments',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','installments',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_payments_update AFTER UPDATE ON cash_sale_payments
+DROP TRIGGER IF EXISTS audit_installments_update;
+CREATE TRIGGER audit_installments_update AFTER UPDATE ON installments
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sale_payments',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','installments',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_payments_delete AFTER DELETE ON cash_sale_payments
+DROP TRIGGER IF EXISTS audit_installments_delete;
+CREATE TRIGGER audit_installments_delete AFTER DELETE ON installments
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sale_payments',OLD.id,'حذف سجل');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_returns_insert AFTER INSERT ON cash_sale_returns
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sale_returns',NEW.id,'إنشاء سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_returns_update AFTER UPDATE ON cash_sale_returns
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sale_returns',NEW.id,'تعديل سجل');
-END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_returns_delete AFTER DELETE ON cash_sale_returns
-BEGIN
-  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sale_returns',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','installments',OLD.id,'حذف سجل');
 END;
 
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_return_items_insert AFTER INSERT ON cash_sale_return_items
+DROP TRIGGER IF EXISTS audit_cash_sessions_insert;
+CREATE TRIGGER audit_cash_sessions_insert AFTER INSERT ON cash_sessions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'insert','cash_sale_return_items',NEW.id,'إنشاء سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sessions',NEW.id,'إنشاء سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_return_items_update AFTER UPDATE ON cash_sale_return_items
+DROP TRIGGER IF EXISTS audit_cash_sessions_update;
+CREATE TRIGGER audit_cash_sessions_update AFTER UPDATE ON cash_sessions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'update','cash_sale_return_items',NEW.id,'تعديل سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sessions',NEW.id,'تعديل سجل');
 END;
-CREATE TRIGGER IF NOT EXISTS audit_cash_sale_return_items_delete AFTER DELETE ON cash_sale_return_items
+DROP TRIGGER IF EXISTS audit_cash_sessions_delete;
+CREATE TRIGGER audit_cash_sessions_delete AFTER DELETE ON cash_sessions
 BEGIN
   INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
-  VALUES(NULL,'delete','cash_sale_return_items',OLD.id,'حذف سجل');
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sessions',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_payments_insert;
+CREATE TRIGGER audit_payments_insert AFTER INSERT ON payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','payments',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_payments_update;
+CREATE TRIGGER audit_payments_update AFTER UPDATE ON payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','payments',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_payments_delete;
+CREATE TRIGGER audit_payments_delete AFTER DELETE ON payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','payments',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_expenses_insert;
+CREATE TRIGGER audit_expenses_insert AFTER INSERT ON expenses
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','expenses',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_expenses_update;
+CREATE TRIGGER audit_expenses_update AFTER UPDATE ON expenses
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','expenses',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_expenses_delete;
+CREATE TRIGGER audit_expenses_delete AFTER DELETE ON expenses
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','expenses',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_stock_movements_insert;
+CREATE TRIGGER audit_stock_movements_insert AFTER INSERT ON stock_movements
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','stock_movements',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_stock_movements_update;
+CREATE TRIGGER audit_stock_movements_update AFTER UPDATE ON stock_movements
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','stock_movements',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_stock_movements_delete;
+CREATE TRIGGER audit_stock_movements_delete AFTER DELETE ON stock_movements
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','stock_movements',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_warranties_insert;
+CREATE TRIGGER audit_warranties_insert AFTER INSERT ON warranties
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','warranties',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_warranties_update;
+CREATE TRIGGER audit_warranties_update AFTER UPDATE ON warranties
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','warranties',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_warranties_delete;
+CREATE TRIGGER audit_warranties_delete AFTER DELETE ON warranties
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','warranties',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_users_insert;
+CREATE TRIGGER audit_users_insert AFTER INSERT ON users
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','users',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_users_update;
+CREATE TRIGGER audit_users_update AFTER UPDATE ON users
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','users',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_users_delete;
+CREATE TRIGGER audit_users_delete AFTER DELETE ON users
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','users',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_supplier_payments_insert;
+CREATE TRIGGER audit_supplier_payments_insert AFTER INSERT ON supplier_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','supplier_payments',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_supplier_payments_update;
+CREATE TRIGGER audit_supplier_payments_update AFTER UPDATE ON supplier_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','supplier_payments',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_supplier_payments_delete;
+CREATE TRIGGER audit_supplier_payments_delete AFTER DELETE ON supplier_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','supplier_payments',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_cash_sales_insert;
+CREATE TRIGGER audit_cash_sales_insert AFTER INSERT ON cash_sales
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sales',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sales_update;
+CREATE TRIGGER audit_cash_sales_update AFTER UPDATE ON cash_sales
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sales',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sales_delete;
+CREATE TRIGGER audit_cash_sales_delete AFTER DELETE ON cash_sales
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sales',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_cash_sale_items_insert;
+CREATE TRIGGER audit_cash_sale_items_insert AFTER INSERT ON cash_sale_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sale_items',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_items_update;
+CREATE TRIGGER audit_cash_sale_items_update AFTER UPDATE ON cash_sale_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sale_items',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_items_delete;
+CREATE TRIGGER audit_cash_sale_items_delete AFTER DELETE ON cash_sale_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sale_items',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_cash_sale_payments_insert;
+CREATE TRIGGER audit_cash_sale_payments_insert AFTER INSERT ON cash_sale_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sale_payments',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_payments_update;
+CREATE TRIGGER audit_cash_sale_payments_update AFTER UPDATE ON cash_sale_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sale_payments',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_payments_delete;
+CREATE TRIGGER audit_cash_sale_payments_delete AFTER DELETE ON cash_sale_payments
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sale_payments',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_cash_sale_returns_insert;
+CREATE TRIGGER audit_cash_sale_returns_insert AFTER INSERT ON cash_sale_returns
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sale_returns',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_returns_update;
+CREATE TRIGGER audit_cash_sale_returns_update AFTER UPDATE ON cash_sale_returns
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sale_returns',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_returns_delete;
+CREATE TRIGGER audit_cash_sale_returns_delete AFTER DELETE ON cash_sale_returns
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sale_returns',OLD.id,'حذف سجل');
+END;
+
+DROP TRIGGER IF EXISTS audit_cash_sale_return_items_insert;
+CREATE TRIGGER audit_cash_sale_return_items_insert AFTER INSERT ON cash_sale_return_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'insert','cash_sale_return_items',NEW.id,'إنشاء سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_return_items_update;
+CREATE TRIGGER audit_cash_sale_return_items_update AFTER UPDATE ON cash_sale_return_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'update','cash_sale_return_items',NEW.id,'تعديل سجل');
+END;
+DROP TRIGGER IF EXISTS audit_cash_sale_return_items_delete;
+CREATE TRIGGER audit_cash_sale_return_items_delete AFTER DELETE ON cash_sale_return_items
+BEGIN
+  INSERT INTO audit_log(user_id,action,entity_type,entity_id,details)
+  VALUES((SELECT user_id FROM audit_context WHERE id=1),'delete','cash_sale_return_items',OLD.id,'حذف سجل');
 END;
