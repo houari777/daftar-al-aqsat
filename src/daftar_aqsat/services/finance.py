@@ -226,7 +226,7 @@ class FinanceService:
         gross_profit = sales_net - cost_of_goods
         net_profit = gross_profit - expenses
 
-        cash_in = installment_cash_cash + down_payments + pos_cash
+        cash_in = installment_cash_cash + pos_cash
         # The down-payment value is part of payments and therefore included
         # in installment_cash_cash; keep the category breakdown separate.
         cash_out = expense_cash + supplier_cash + refund_cash
