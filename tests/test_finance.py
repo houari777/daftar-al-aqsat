@@ -17,7 +17,8 @@ def setup_finance_db(tmp_path):
     schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
     initialize_database(db, schema)
 
-    customer_id = CustomerService(db).create("زبون اختبار المالية")
+    customer = CustomerService(db).create("زبون اختبار المالية")
+    customer_id = customer.id
     cash = CashboxService(db)
     cash.open_session(10000)
     product_id = ProductService(db).create(
