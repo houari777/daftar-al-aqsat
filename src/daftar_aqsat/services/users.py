@@ -61,6 +61,20 @@ class UserService:
                 (user_id,),
             )
 
+    def audit_events(self, limit=500):
+        """Return recent audit metadata without exposing passwords or document contents."""
+        limit = max(1, min(int(limit), 2000))
+        with connect(self.database_path) as db:
+            rows = db.execute(
+                """SELECT a.id, a.created_at, a.action, a.entity_type, a.entity_id,
+                          a.details, COALESCE(u.username, 'غير محدد') AS username
+                   FROM audit_log a
+                   LEFT JOIN users u ON u.id=a.user_id
+                   ORDER BY a.id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def audit(self,user_id,action,entity_type,entity_id=None,details=""):
         with connect(self.database_path) as db:
             db.execute("INSERT INTO audit_log(user_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?)",
