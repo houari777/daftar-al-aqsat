@@ -122,3 +122,18 @@ def test_finance_rejects_invalid_date_ranges(tmp_path):
         service.summary("2026-12-15", "2026-12-01")
     with pytest.raises(FinanceValidationError):
         service.movements("not-a-date", "2026-12-10")
+
+
+def test_financial_excel_contains_summary_and_movements_sheets(tmp_path):
+    from openpyxl import load_workbook
+
+    db, _, _ = setup_finance_db(tmp_path)
+    output = tmp_path / "financial-ledger.xlsx"
+    FinanceService(db).export_excel(output, "2026-12-01", "2026-12-10")
+
+    workbook = load_workbook(output, data_only=True)
+    assert workbook.sheetnames == ["ملخص مالي", "الحركات المالية"]
+    summary_values = [row[1].value for row in workbook["ملخص مالي"].iter_rows(min_row=2)]
+    assert 75000 in summary_values
+    assert 27000 in summary_values
+    assert workbook["الحركات المالية"].max_row == 7
