@@ -37,8 +37,16 @@ class UserService:
 
     def set_active(self,user_id,active):
         with connect(self.database_path) as db:
-            cur=db.execute("UPDATE users SET active=? WHERE id=?",(int(bool(active)),user_id))
-            if not cur.rowcount:raise LookupError("المستخدم غير موجود.")
+            target = db.execute("SELECT role, active FROM users WHERE id=?", (user_id,)).fetchone()
+            if target is None:
+                raise LookupError("المستخدم غير موجود.")
+            if not active and target["role"] == "owner" and target["active"]:
+                owners = db.execute(
+                    "SELECT COUNT(*) FROM users WHERE role='owner' AND active=1"
+                ).fetchone()[0]
+                if owners <= 1:
+                    raise ValueError("لا يمكن تعطيل حساب المالك الوحيد النشط.")
+            db.execute("UPDATE users SET active=? WHERE id=?", (int(bool(active)), user_id))
 
     def set_current_actor(self, user_id):
         """Set the authenticated user recorded by automatic SQLite audit triggers."""
