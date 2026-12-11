@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 import sqlite3
 
+from daftar_aqsat.core.permissions import Actor, require
+from daftar_aqsat.core.local_time import local_now_str
+from daftar_aqsat.core.pagination import DEFAULT_PAGE_SIZE, Page, normalize_page
 from daftar_aqsat.database.connection import connect
 
 
@@ -56,7 +59,8 @@ def _row_to_customer(row: sqlite3.Row) -> Customer:
 class CustomerService:
     """CRUD operations; amounts and sensitive documents are deliberately out of this service."""
 
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, actor=None):
+        self.actor = actor
         self.database_path = Path(database_path)
 
     def create(
@@ -64,6 +68,7 @@ class CustomerService:
         phone: str | None = None, address: str | None = None,
         employment: str | None = None, notes: str | None = None,
     ) -> Customer:
+        require(self.actor, "customers.create")
         name, identity, telephone = _validate(full_name, national_id, phone)
         code = self._next_code()
         try:
@@ -86,13 +91,14 @@ class CustomerService:
         phone: str | None = None, address: str | None = None,
         employment: str | None = None, notes: str | None = None,
     ) -> Customer:
+        require(self.actor, "customers.update")
         name, identity, telephone = _validate(full_name, national_id, phone)
         try:
             with connect(self.database_path) as db:
                 cursor = db.execute(
                     """UPDATE customers SET full_name=?, national_id=?, phone=?, address=?,
-                    employment=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?""",
-                    (name, identity, telephone, _clean(address), _clean(employment), _clean(notes), customer_id),
+                    employment=?, notes=?, updated_at=? WHERE id=?""",
+                    (name, identity, telephone, _clean(address), _clean(employment), _clean(notes), local_now_str(), customer_id),
                 )
                 if cursor.rowcount == 0:
                     raise LookupError("الزبون المطلوب غير موجود.")
@@ -104,25 +110,45 @@ class CustomerService:
             raise
 
     def get(self, customer_id: int) -> Customer:
+        require(self.actor, "customers.view")
         with connect(self.database_path) as db:
             row = db.execute("SELECT * FROM customers WHERE id=?", (customer_id,)).fetchone()
         if row is None:
             raise LookupError("الزبون المطلوب غير موجود.")
         return _row_to_customer(row)
 
+    _SEARCH_WHERE = """(? = '%%' OR full_name LIKE ? OR customer_code LIKE ?
+                       OR COALESCE(national_id, '') LIKE ? OR COALESCE(phone, '') LIKE ?)"""
+
+    def count(self, search: str = "") -> int:
+        require(self.actor, "customers.view")
+        term = f"%{search.strip()}%"
+        with connect(self.database_path) as db:
+            return int(db.execute(
+                f"SELECT COUNT(*) FROM customers WHERE {self._SEARCH_WHERE}",
+                (term,) * 5).fetchone()[0])
+
+    def list_page(self, search: str = "", page: int = 1,
+                  page_size: int = DEFAULT_PAGE_SIZE) -> Page[Customer]:
+        total = self.count(search)
+        current, size, offset = normalize_page(page, page_size, total)
+        return Page(self.list(search, limit=size, offset=offset),
+                    total, current, size)
+
     def list(self, search: str = "", limit: int = 500, offset: int = 0) -> list[Customer]:
+        require(self.actor, "customers.view")
         term = f"%{search.strip()}%"
         with connect(self.database_path) as db:
             rows = db.execute(
-                """SELECT * FROM customers
-                WHERE (? = '%%' OR full_name LIKE ? OR customer_code LIKE ?
-                       OR COALESCE(national_id, '') LIKE ? OR COALESCE(phone, '') LIKE ?)
+                f"""SELECT * FROM customers
+                WHERE {self._SEARCH_WHERE}
                 ORDER BY full_name COLLATE NOCASE LIMIT ? OFFSET ?""",
                 (term, term, term, term, term, max(1, min(limit, 1000)), max(0, offset)),
             ).fetchall()
         return [_row_to_customer(row) for row in rows]
 
     def delete(self, customer_id: int) -> None:
+        require(self.actor, "customers.delete")
         with connect(self.database_path) as db:
             try:
                 cursor = db.execute("DELETE FROM customers WHERE id=?", (customer_id,))

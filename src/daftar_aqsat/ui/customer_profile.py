@@ -1,26 +1,61 @@
 """Customer profile dialog: local documents and salary review."""
-from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+import threading
+
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QLabel,
-    QMessageBox, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
+    QMessageBox, QProgressDialog, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QInputDialog,
 )
 
+from daftar_aqsat.core.labels import document_type_label, status_label
+
+from daftar_aqsat.core.local_time import local_today
 from daftar_aqsat.services.documents import DocumentService, DocumentStorageError
 from daftar_aqsat.services.salaries import SalaryService, SalaryValidationError
 from daftar_aqsat.services.ocr import LocalOCR, OCRError
 from daftar_aqsat.services.settings import SettingsService
 
 
-class CustomerProfileDialog(QDialog):
-    def __init__(self, customer, database_path, data_directory, parent=None):
+class _OcrWorker(QThread):
+    """Runs OCR off the UI thread; cancellation is cooperative."""
+
+    progressed = Signal(int, int)
+    succeeded = Signal(str)
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, source, tesseract_cmd, parent=None):
         super().__init__(parent)
+        self._source = source
+        self._tesseract_cmd = tesseract_cmd
+        self.cancel_event = threading.Event()
+
+    def run(self):
+        try:
+            text = LocalOCR(tesseract_cmd=self._tesseract_cmd).extract(
+                self._source,
+                progress=lambda done, total: self.progressed.emit(done, total),
+                cancel_event=self.cancel_event)
+        except Exception as exc:
+            from daftar_aqsat.services.ocr import OCRCancelled
+            if isinstance(exc, OCRCancelled):
+                self.cancelled.emit()
+            else:
+                self.failed.emit(str(exc))
+            return
+        self.succeeded.emit(text)
+
+
+class CustomerProfileDialog(QDialog):
+    def __init__(self, customer, database_path, data_directory, actor=None, parent=None):
+        super().__init__(parent)
+        self.actor = actor
         self.customer = customer
-        self.documents = DocumentService(database_path, data_directory)
-        self.salaries = SalaryService(database_path)
+        self.documents = DocumentService(database_path, data_directory, actor=actor)
+        self.salaries = SalaryService(database_path, actor=actor)
         self.setWindowTitle(f"ملف الزبون — {customer.full_name}")
         self.setMinimumSize(760, 620)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
@@ -39,8 +74,9 @@ class CustomerProfileDialog(QDialog):
             self.doc_type.addItem(label, key)
         add_doc = QPushButton("إضافة وثيقة من الجهاز")
         add_doc.clicked.connect(self.add_document)
-        ocr_btn = QPushButton("استخراج النص OCR")
-        ocr_btn.clicked.connect(self.run_ocr)
+        self.ocr_btn = QPushButton("استخراج النص OCR")
+        self.ocr_btn.clicked.connect(self.run_ocr)
+        ocr_btn = self.ocr_btn
         doc_bar.addWidget(self.doc_type, 1)
         doc_bar.addWidget(add_doc)
         doc_bar.addWidget(ocr_btn)
@@ -49,6 +85,7 @@ class CustomerProfileDialog(QDialog):
         self.docs_table.setHorizontalHeaderLabels(["نوع الوثيقة", "اسم الملف", "حالة OCR"])
         self.docs_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.docs_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.docs_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.docs_table.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.docs_table, 1)
 
@@ -57,7 +94,7 @@ class CustomerProfileDialog(QDialog):
         self.month = QDateEdit()
         self.month.setCalendarPopup(True)
         self.month.setDisplayFormat("yyyy-MM")
-        self.month.setDate(date.today().replace(day=1))
+        self.month.setDate(local_today().replace(day=1))
         self.net = QSpinBox()
         self.net.setRange(0, 2_000_000_000)
         self.net.setPrefix("صافي الراتب: ")
@@ -77,6 +114,7 @@ class CustomerProfileDialog(QDialog):
         root.addLayout(salary_bar)
         self.salary_table = QTableWidget(0, 3)
         self.salary_table.setHorizontalHeaderLabels(["الشهر", "صافي الراتب", "الحالة"])
+        self.salary_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.salary_table.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.salary_table, 1)
 
@@ -111,6 +149,8 @@ class CustomerProfileDialog(QDialog):
             QMessageBox.warning(self, "تعذر حفظ الوثيقة", str(exc))
 
     def run_ocr(self):
+        if getattr(self, "_ocr_worker", None) is not None:
+            return
         row_index = self.docs_table.currentRow()
         if row_index < 0:
             QMessageBox.information(self, "اختيار وثيقة", "حدد الوثيقة المراد تحليلها.")
@@ -121,8 +161,64 @@ class CustomerProfileDialog(QDialog):
             return
         try:
             source = self.documents.resolve(document["relative_path"])
-            tesseract_cmd = SettingsService(self.salaries.database_path).get('tesseract_cmd') or None
-            extracted = LocalOCR(tesseract_cmd=tesseract_cmd).extract(source)
+            tesseract_cmd = SettingsService(
+                self.salaries.database_path, actor=self.actor).get(
+                    'tesseract_cmd') or None
+        except Exception as exc:
+            QMessageBox.warning(self, "تعذر تشغيل OCR", str(exc))
+            return
+        self._ocr_document_id = document_id
+        worker = _OcrWorker(source, tesseract_cmd, self)
+        self._ocr_worker = worker
+        progress = QProgressDialog(
+            "جارٍ استخراج النص محليًا…", "إلغاء", 0, 1, self)
+        progress.setWindowTitle("استخراج النص OCR")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        self._ocr_progress = progress
+        worker.progressed.connect(self._ocr_progressed)
+        worker.succeeded.connect(self._ocr_succeeded)
+        worker.failed.connect(self._ocr_failed)
+        worker.cancelled.connect(self._ocr_cancelled)
+        worker.finished.connect(self._ocr_finished)
+        progress.canceled.connect(worker.cancel_event.set)
+        self.ocr_btn.setEnabled(False)
+        worker.start()
+        progress.show()
+
+    def _ocr_progressed(self, done, total):
+        progress = getattr(self, "_ocr_progress", None)
+        if progress is not None:
+            progress.setMaximum(max(1, total))
+            progress.setValue(done)
+            progress.setLabelText(
+                f"جارٍ استخراج النص محليًا… صفحة {min(done + 1, total)} من {total}")
+
+    def _ocr_cleanup(self):
+        progress = getattr(self, "_ocr_progress", None)
+        if progress is not None:
+            progress.close()
+            self._ocr_progress = None
+        self.ocr_btn.setEnabled(True)
+
+    def _ocr_finished(self):
+        self._ocr_worker = None
+
+    def _ocr_cancelled(self):
+        self._ocr_cleanup()
+        QMessageBox.information(
+            self, "أُلغي OCR", "أُلغي استخراج النص ولم يُحفظ أي نص جزئي.")
+
+    def _ocr_failed(self, message):
+        self._ocr_cleanup()
+        QMessageBox.warning(self, "تعذر تشغيل OCR", message)
+
+    def _ocr_succeeded(self, extracted):
+        self._ocr_cleanup()
+        document_id = self._ocr_document_id
+        try:
             edited, ok = QInputDialog.getMultiLineText(
                 self, "مراجعة نص OCR",
                 "راجع النص المستخرج وصحح الأخطاء قبل تأكيده:",
@@ -130,12 +226,11 @@ class CustomerProfileDialog(QDialog):
             )
             if not ok:
                 self.documents.save_ocr_result(document_id, extracted, reviewed=False)
+                self.refresh_documents()
                 return
             self.documents.save_ocr_result(document_id, edited, reviewed=True)
             self.refresh_documents()
             QMessageBox.information(self, "تمت المراجعة", "تم حفظ النص بعد تأكيد المراجعة البشرية.")
-        except OCRError as exc:
-            QMessageBox.warning(self, "تعذر تشغيل OCR", str(exc))
         except Exception as exc:
             QMessageBox.warning(self, "خطأ", str(exc))
 
@@ -143,7 +238,7 @@ class CustomerProfileDialog(QDialog):
         rows = self.documents.list_for_customer(self.customer.id)
         self.docs_table.setRowCount(len(rows))
         for i, row in enumerate(rows):
-            values = (row["document_type"], row["original_name"] or "—", row["ocr_status"])
+            values = (document_type_label(row["document_type"]), row["original_name"] or "—", status_label(row["ocr_status"]))
             for j, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
                 cell.setData(Qt.ItemDataRole.UserRole, row["id"])
@@ -151,18 +246,12 @@ class CustomerProfileDialog(QDialog):
 
     def save_salary(self):
         try:
-            slip_id = self.salaries.save_slip(
+            # Slip and manual commitment are saved in one transaction.
+            self.salaries.save_slip(
                 self.customer.id, self.month.date().toString("yyyy-MM"),
                 self.net.value(), confirmed=self.confirm_salary.isChecked(),
+                manual_commitment_da=self.commitment.value(),
             )
-            from daftar_aqsat.database.connection import connect
-            with connect(self.salaries.database_path) as db:
-                db.execute("DELETE FROM salary_deductions WHERE salary_slip_id=? AND description=?", (slip_id, "التزام شهري مدخل يدوياً"))
-            if self.commitment.value():
-                self.salaries.add_deduction(
-                    slip_id, "التزام شهري مدخل يدوياً", self.commitment.value(),
-                    is_monthly_commitment=True, confirmed=self.confirm_salary.isChecked(),
-                )
             QMessageBox.information(
                 self, "تم الحفظ",
                 "تم حفظ الكشف بعد المراجعة والتأكيد." if self.confirm_salary.isChecked() else "حُفظ الكشف كمسودة غير مؤكدة. يجب مراجعته وتأكيده قبل التقييم.",
@@ -188,9 +277,9 @@ class CustomerProfileDialog(QDialog):
             self.result.setText(
                 f"متوسط صافي الراتب: {result.average_net_salary_da:,} دج\n"
                 f"سقف الثلث: {result.one_third_limit_da:,} دج\n"
-                f"الالتزامات الشهرية المؤكدة: {result.existing_commitments_da:,} دج\n"
+                f"الالتزامات الشهرية القائمة (تشمل أقساط العقود النشطة): {result.existing_commitments_da:,} دج\n"
                 f"القسط المقترح: {result.proposed_installment_da:,} دج\n"
-                f"القدرة المتبقية: {result.remaining_capacity_da:,} دج\n"
+                f"القدرة المتبقية بعد القسط المقترح: {result.remaining_capacity_da:,} دج\n"
                 + (f"تحذير: التجاوز {result.warning_da:,} دج."
                    if result.exceeds_one_third else "لا يوجد تجاوز للسقف الإرشادي.")
                 + "\nهذا تقييم مساعد وليس قرار قبول أو رفض."

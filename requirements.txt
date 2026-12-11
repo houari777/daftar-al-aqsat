@@ -1,12 +1,13 @@
+# Runtime dependencies only. Development/build tools live in
+# requirements-dev.txt and the [dev] extra in pyproject.toml.
 PySide6>=6.7,<7
-pytesseract>=0.3.13
-Pillow>=10.0
-PyMuPDF>=1.24
-openpyxl>=3.1
-reportlab>=4.2
-platformdirs>=4.2
-argon2-cffi>=23.1
-pytest>=8.0
-pyinstaller>=6.10,<7
-arabic-reshaper>=3.0.0
-python-bidi>=0.6.0
+pytesseract>=0.3.13,<0.4
+Pillow>=10.0,<14
+PyMuPDF>=1.24,<3
+openpyxl>=3.1,<4
+reportlab>=4.2,<6
+platformdirs>=4.2,<5
+argon2-cffi>=23.1,<26
+cryptography>=42,<47
+arabic-reshaper>=3.0,<4
+python-bidi>=0.6,<0.7

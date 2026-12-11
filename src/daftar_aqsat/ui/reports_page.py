@@ -8,15 +8,16 @@ from PySide6.QtWidgets import (
     QMessageBox, QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView,
 )
 
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.reports import ReportService
 from daftar_aqsat.services.finance import FinanceService
 
 
 class ReportsPage(QWidget):
-    def __init__(self, database_path, parent=None):
-        super().__init__(parent)
-        self.service = ReportService(database_path)
-        self.finance = FinanceService(database_path)
+    def __init__(self, database_path, actor=None, parent=None):
+        super().__init__(parent); self.actor=actor
+        self.service = ReportService(database_path, actor=actor)
+        self.finance = FinanceService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
         root = QVBoxLayout(self)
@@ -54,6 +55,7 @@ class ReportsPage(QWidget):
         date_row.addWidget(refresh)
         export_finance = QPushButton("تصدير الدفتر المالي Excel")
         export_finance.clicked.connect(self.export_finance)
+        export_finance.setVisible(can(actor, "finance.export"))
         date_row.addWidget(export_finance)
         root.addLayout(date_row)
 
@@ -92,6 +94,7 @@ class ReportsPage(QWidget):
         ]:
             btn = QPushButton(label)
             btn.clicked.connect(lambda checked=False, f=fn, n=label: self.export(f, n))
+            btn.setVisible(can(actor, "reports.export"))
             root.addWidget(btn)
         root.addStretch(1)
 

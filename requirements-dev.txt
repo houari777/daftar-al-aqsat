@@ -1,0 +1,5 @@
+# Development, test and packaging tools (never shipped as runtime deps).
+-r requirements.txt
+pytest>=8.0,<10
+pyinstaller>=6.10,<7
+ruff>=0.6,<1

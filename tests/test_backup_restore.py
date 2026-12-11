@@ -31,13 +31,18 @@ def test_application_backup_restores_documents_and_database(tmp_path):
     schema=Path(__file__).parents[1]/"src"/"daftar_aqsat"/"database"/"schema.sql"
     initialize_database(db,schema)
     docs=data/"documents"/"customer_00000001"; docs.mkdir(parents=True)
-    (docs/"id-scan.txt").write_text("private scan sample",encoding="utf-8")
-    with connect(db) as conn: conn.execute("INSERT INTO suppliers(name) VALUES('Archived supplier')")
-    backup_application(db,data,archive)
-    (docs/"id-scan.txt").unlink()
+    (docs/"id-scan.pdf").write_bytes(b"%PDF-1.4 private scan sample")
+    with connect(db) as conn:
+        conn.execute("INSERT INTO suppliers(name) VALUES('Archived supplier')")
+        conn.execute("INSERT INTO customers(id,customer_code,full_name) VALUES(1,'C-1','زبون')")
+        conn.execute(
+            "INSERT INTO customer_documents(customer_id,document_type,relative_path,original_name) "
+            "VALUES(1,'national_id','documents/customer_00000001/id-scan.pdf','id-scan.pdf')")
+    backup_application(db,data,archive,password="backup-password-1")
+    (docs/"id-scan.pdf").unlink()
     with connect(db) as conn: conn.execute("DELETE FROM suppliers")
-    restore_application(archive,db,data)
-    assert (docs/"id-scan.txt").read_text(encoding="utf-8")=="private scan sample"
+    restore_application(archive,db,data,password="backup-password-1")
+    assert (docs/"id-scan.pdf").read_bytes()==b"%PDF-1.4 private scan sample"
     with connect(db) as conn:
         assert conn.execute("SELECT name FROM suppliers").fetchone()[0]=="Archived supplier"
 
@@ -64,27 +69,36 @@ def test_application_restore_rolls_back_database_when_document_copy_fails(tmp_pa
     schema = Path(__file__).parents[1] / "src" / "daftar_aqsat" / "database" / "schema.sql"
     initialize_database(db, schema)
 
-    with connect(db) as conn:
-        conn.execute("INSERT INTO suppliers(name) VALUES('Original supplier')")
     docs = data / "documents" / "customer_1"
     docs.mkdir(parents=True)
-    (docs / "original.txt").write_text("original document", encoding="utf-8")
+    (docs / "original.pdf").write_bytes(b"%PDF-1.4 original document")
+    with connect(db) as conn:
+        conn.execute("INSERT INTO suppliers(name) VALUES('Original supplier')")
+        conn.execute("INSERT INTO customers(id,customer_code,full_name) VALUES(1,'C-1','زبون')")
+        conn.execute(
+            "INSERT INTO customer_documents(customer_id,document_type,relative_path,original_name) "
+            "VALUES(1,'national_id','documents/customer_1/original.pdf','original.pdf')")
 
-    backup_application(db, data, archive)
+    backup_application(db, data, archive, password="backup-password-1")
 
     # Make the archive contain a different DB and a document tree that will
     # fail while being copied after the DB has already been restored.
     replacement_db = tmp_path / "replacement.sqlite3"
     initialize_database(replacement_db, schema)
-    with connect(replacement_db) as conn:
-        conn.execute("INSERT INTO suppliers(name) VALUES('Replacement supplier')")
     replacement_data = tmp_path / "replacement_data"
     replacement_data.mkdir()
     replacement_docs = replacement_data / "documents" / "customer_2"
     replacement_docs.mkdir(parents=True)
-    (replacement_docs / "replacement.txt").write_text("replacement document", encoding="utf-8")
+    (replacement_docs / "replacement.pdf").write_bytes(b"%PDF-1.4 replacement document")
+    with connect(replacement_db) as conn:
+        conn.execute("INSERT INTO suppliers(name) VALUES('Replacement supplier')")
+        conn.execute("INSERT INTO customers(id,customer_code,full_name) VALUES(1,'C-1','زبون')")
+        conn.execute(
+            "INSERT INTO customer_documents(customer_id,document_type,relative_path,original_name) "
+            "VALUES(1,'national_id','documents/customer_2/replacement.pdf','replacement.pdf')")
     replacement_archive = tmp_path / "replacement.zip"
-    backup_application(replacement_db, replacement_data, replacement_archive)
+    backup_application(replacement_db, replacement_data, replacement_archive,
+                       password="backup-password-1")
 
     original_copytree = shutil.copytree
     def failing_copytree(*args, **kwargs):
@@ -92,11 +106,11 @@ def test_application_restore_rolls_back_database_when_document_copy_fails(tmp_pa
     monkeypatch.setattr(shutil, "copytree", failing_copytree)
 
     with pytest.raises(OSError, match="simulated document copy failure"):
-        restore_application(replacement_archive, db, data)
+        restore_application(replacement_archive, db, data, password="backup-password-1")
 
     monkeypatch.setattr(shutil, "copytree", original_copytree)
     with connect(db) as conn:
         names = [row[0] for row in conn.execute("SELECT name FROM suppliers")]
     assert names == ["Original supplier"]
-    assert (docs / "original.txt").read_text(encoding="utf-8") == "original document"
+    assert (docs / "original.pdf").read_bytes() == b"%PDF-1.4 original document"
     assert not (data / "documents" / "customer_2").exists()

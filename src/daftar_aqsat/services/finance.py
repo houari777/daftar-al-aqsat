@@ -13,7 +13,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from daftar_aqsat.core.permissions import Actor, require
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.excel_safety import safe_excel_row
 
 
 class FinanceValidationError(ValueError):
@@ -21,7 +23,8 @@ class FinanceValidationError(ValueError):
 
 
 class FinanceService:
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, actor=None):
+        self.actor = actor
         self.database_path = Path(database_path)
 
     @staticmethod
@@ -36,6 +39,7 @@ class FinanceService:
         return start.isoformat(), end.isoformat()
 
     def movements(self, start_date: str, end_date: str) -> list[dict]:
+        require(self.actor, "reports.view")
         start, end = self._period(start_date, end_date)
         with connect(self.database_path) as db:
             rows = db.execute(
@@ -44,7 +48,8 @@ class FinanceService:
                        payment_method, incoming_da, outgoing_da, note
                 FROM (
                     SELECT date(p.payment_date) AS movement_date,
-                           CASE WHEN p.installment_id IS NULL
+                           CASE WHEN p.is_reversal=1 THEN 'عكس تحصيل'
+                                WHEN p.installment_id IS NULL
                                 THEN 'مقدم عقد تقسيط' ELSE 'تحصيل قسط سابق' END AS movement_type,
                            p.receipt_number AS reference, cu.full_name AS party,
                            p.payment_method,
@@ -55,7 +60,9 @@ class FinanceService:
                     WHERE date(p.payment_date) BETWEEN ? AND ?
 
                     UNION ALL
-                    SELECT date(cp.payment_date), 'بيع نقدي',
+                    SELECT date(cp.payment_date),
+                           CASE WHEN cp.is_reversal=1 THEN 'عكس بيع نقدي'
+                                ELSE 'بيع نقدي' END,
                            cp.receipt_number, cu.full_name, cp.payment_method,
                            cp.amount_da, 0, ''
                     FROM cash_sale_payments cp
@@ -63,14 +70,18 @@ class FinanceService:
                     WHERE date(cp.payment_date) BETWEEN ? AND ?
 
                     UNION ALL
-                    SELECT date(e.expense_date), 'مصروف',
+                    SELECT date(e.expense_date),
+                           CASE WHEN e.is_reversal=1 THEN 'عكس مصروف'
+                                ELSE 'مصروف' END,
                            CAST(e.id AS TEXT), e.category, 'cash',
                            0, e.amount_da, COALESCE(e.description,'')
                     FROM expenses e
                     WHERE date(e.expense_date) BETWEEN ? AND ?
 
                     UNION ALL
-                    SELECT date(sp.payment_date), 'تسديد مورد',
+                    SELECT date(sp.payment_date),
+                           CASE WHEN sp.is_reversal=1 THEN 'عكس تسديد مورد'
+                                ELSE 'تسديد مورد' END,
                            sp.receipt_number, s.name, sp.payment_method,
                            0, sp.amount_da, COALESCE(sp.notes,'')
                     FROM supplier_payments sp
@@ -78,7 +89,9 @@ class FinanceService:
                     WHERE date(sp.payment_date) BETWEEN ? AND ?
 
                     UNION ALL
-                    SELECT date(r.return_date), 'مرتجع بيع / استرداد',
+                    SELECT date(r.return_date),
+                           CASE WHEN r.is_reversal=1 THEN 'عكس مرتجع بيع'
+                                ELSE 'مرتجع بيع / استرداد' END,
                            CAST(r.id AS TEXT), cs.sale_number, r.refund_method,
                            0, r.refund_amount_da, COALESCE(r.notes,'')
                     FROM cash_sale_returns r
@@ -106,6 +119,7 @@ class FinanceService:
         return result
 
     def summary(self, start_date: str, end_date: str) -> dict:
+        require(self.actor, "reports.view")
         start, end = self._period(start_date, end_date)
         with connect(self.database_path) as db:
             # Cash collected from installment contracts is tracked as a
@@ -197,13 +211,15 @@ class FinanceService:
             ).fetchone()[0]
             pos_revenue = db.execute(
                 """SELECT COALESCE(SUM(total_da),0) FROM cash_sales
-                   WHERE date(sale_date) BETWEEN ? AND ?""",
+                   WHERE status<>'cancelled'
+                     AND date(sale_date) BETWEEN ? AND ?""",
                 (start, end),
             ).fetchone()[0]
             pos_cost = db.execute(
                 """SELECT COALESCE(SUM(si.quantity*si.unit_cost_da),0)
                    FROM cash_sale_items si JOIN cash_sales s ON s.id=si.sale_id
-                   WHERE date(s.sale_date) BETWEEN ? AND ?""",
+                   WHERE s.status<>'cancelled'
+                     AND date(s.sale_date) BETWEEN ? AND ?""",
                 (start, end),
             ).fetchone()[0]
             pos_returns = db.execute(
@@ -230,9 +246,10 @@ class FinanceService:
         # The down-payment value is part of payments and therefore included
         # in installment_cash_cash; keep the category breakdown separate.
         cash_out = expense_cash + supplier_cash + refund_cash
+        # installment_cash only covers payments linked to an installment,
+        # while down_payments covers contract payments with no installment.
+        # The two sets are disjoint, so adding both counts each receipt once.
         total_in = installment_cash + down_payments + pos_receipts
-        # down_payments is already part of payments; remove the duplicate here.
-        total_in = installment_cash + pos_receipts
         total_out = expenses + supplier_payments + refunds
         return {
             "start_date": start,
@@ -261,6 +278,7 @@ class FinanceService:
         }
 
     def export_excel(self, path: str | Path, start_date: str, end_date: str) -> Path:
+        require(self.actor, "finance.export")
         summary = self.summary(start_date, end_date)
         movements = self.movements(start_date, end_date)
         target = Path(path)
@@ -270,7 +288,7 @@ class FinanceService:
         sheet = workbook.active
         sheet.title = "ملخص مالي"
         sheet.sheet_view.rightToLeft = True
-        sheet.append(["الملخص المالي", summary["start_date"], summary["end_date"]])
+        sheet.append(safe_excel_row(["الملخص المالي", summary["start_date"], summary["end_date"]]))
         labels = [
             ("مجموع تحصيلات الأقساط والعقود", "total_cash_receipts_da"),
             ("تحصيل أقساط سابقة", "installment_collections_da"),
@@ -288,17 +306,17 @@ class FinanceService:
             ("صافي الربح التشغيلي التقديري", "net_profit_da"),
         ]
         for label, key in labels:
-            sheet.append([label, summary[key]])
+            sheet.append(safe_excel_row([label, summary[key]]))
         detail = workbook.create_sheet("الحركات المالية")
         detail.sheet_view.rightToLeft = True
-        detail.append(["التاريخ", "نوع الحركة", "المرجع", "الطرف", "طريقة الدفع",
-                       "المقبوض", "المدفوع", "ملاحظة"])
+        detail.append(safe_excel_row(["التاريخ", "نوع الحركة", "المرجع", "الطرف", "طريقة الدفع",
+                       "المقبوض", "المدفوع", "ملاحظة"]))
         for item in movements:
-            detail.append([
+            detail.append(safe_excel_row([
                 item["movement_date"], item["movement_type"], item["reference"],
                 item["party"], item["payment_method_label"], item["incoming_da"],
                 item["outgoing_da"], item["note"],
-            ])
+            ]))
         for ws in (sheet, detail):
             ws.freeze_panes = "A2"
             ws.auto_filter.ref = ws.dimensions
@@ -311,4 +329,10 @@ class FinanceService:
                 width = min(38, max(14, max(len(str(c.value or "")) for c in col) + 3))
                 ws.column_dimensions[letter].width = width
         workbook.save(target)
+        from daftar_aqsat.services.audit import record_audit
+        with connect(self.database_path) as db:
+            record_audit(db, self.actor, "finance_exported", "finance", None,
+                         f"تصدير الدفتر المالي {start_date} إلى {end_date}: "
+                         f"{target.name}")
+            db.commit()
         return target

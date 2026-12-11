@@ -3,7 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 import sqlite3
 
-from daftar_aqsat.database.connection import connect
+from daftar_aqsat.core.permissions import Actor, require
+from daftar_aqsat.core.local_time import local_now_str
+from daftar_aqsat.core.pagination import DEFAULT_PAGE_SIZE, Page, normalize_page
+from daftar_aqsat.database.connection import connect, write_transaction
 
 
 class ProductValidationError(ValueError):
@@ -11,7 +14,8 @@ class ProductValidationError(ValueError):
 
 
 class ProductService:
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, actor=None):
+        self.actor = actor
         self.database_path = Path(database_path)
 
     @staticmethod
@@ -32,6 +36,7 @@ class ProductService:
         installment_price_da: int = 0, opening_quantity: int = 0,
         reorder_level: int = 0,
     ) -> int:
+        require(self.actor, "products.manage")
         self._validate(name, purchase_price_da, cash_price_da, installment_price_da, opening_quantity, reorder_level)
         sku_value = (sku or "").strip() or None
         try:
@@ -49,9 +54,11 @@ class ProductService:
                 if opening_quantity:
                     db.execute(
                         """INSERT INTO stock_movements
-                        (product_id, movement_type, quantity_change, reference_type, notes)
-                        VALUES (?, 'adjustment', ?, 'opening_balance', 'الرصيد الافتتاحي')""",
-                        (product_id, opening_quantity),
+                        (product_id, movement_date, movement_type, quantity_change,
+                         reference_type, notes)
+                        VALUES (?, ?, 'adjustment', ?, 'opening_balance',
+                                'الرصيد الافتتاحي')""",
+                        (product_id, local_now_str(), opening_quantity),
                     )
                 return product_id
         except sqlite3.IntegrityError as exc:
@@ -63,6 +70,7 @@ class ProductService:
         cash_price_da: int = 0, installment_price_da: int = 0,
         reorder_level: int = 0,
     ) -> None:
+        require(self.actor, "products.manage")
         self._validate(name, purchase_price_da, cash_price_da, installment_price_da, 0, reorder_level)
         try:
             with connect(self.database_path) as db:
@@ -77,15 +85,43 @@ class ProductService:
         except sqlite3.IntegrityError as exc:
             raise ProductValidationError("رمز المنتج مستخدم من قبل.") from exc
 
-    def list(self, search: str = "", low_stock_only: bool = False, limit: int = 500) -> list[dict]:
+    def get(self, product_id: int) -> dict | None:
+        require(self.actor, "products.view")
+        with connect(self.database_path) as db:
+            row = db.execute(
+                "SELECT * FROM products WHERE id=? AND active=1",
+                (product_id,)).fetchone()
+        return dict(row) if row else None
+
+    _SEARCH_WHERE = """active=1 AND (?='%%' OR name LIKE ? OR COALESCE(sku,'') LIKE ? OR COALESCE(category,'') LIKE ?)
+                  AND (?=0 OR quantity_on_hand <= reorder_level)"""
+
+    def count(self, search: str = "", low_stock_only: bool = False) -> int:
+        require(self.actor, "products.view")
+        term = f"%{search.strip()}%"
+        with connect(self.database_path) as db:
+            return int(db.execute(
+                f"SELECT COUNT(*) FROM products WHERE {self._SEARCH_WHERE}",
+                (term, term, term, term, int(low_stock_only))).fetchone()[0])
+
+    def list_page(self, search: str = "", low_stock_only: bool = False,
+                  page: int = 1, page_size: int = DEFAULT_PAGE_SIZE) -> Page[dict]:
+        total = self.count(search, low_stock_only)
+        current, size, offset = normalize_page(page, page_size, total)
+        return Page(self.list(search, low_stock_only, limit=size, offset=offset),
+                    total, current, size)
+
+    def list(self, search: str = "", low_stock_only: bool = False,
+             limit: int = 500, offset: int = 0) -> list[dict]:
+        require(self.actor, "products.view")
         term = f"%{search.strip()}%"
         with connect(self.database_path) as db:
             rows = db.execute(
-                """SELECT * FROM products
-                WHERE active=1 AND (?='%%' OR name LIKE ? OR COALESCE(sku,'') LIKE ? OR COALESCE(category,'') LIKE ?)
-                  AND (?=0 OR quantity_on_hand <= reorder_level)
-                ORDER BY name COLLATE NOCASE LIMIT ?""",
-                (term, term, term, term, int(low_stock_only), max(1, min(limit, 1000))),
+                f"""SELECT * FROM products
+                WHERE {self._SEARCH_WHERE}
+                ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?""",
+                (term, term, term, term, int(low_stock_only),
+                 max(1, min(limit, 1000)), max(0, offset)),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -94,6 +130,7 @@ class ProductService:
         notes: str | None = None, reference_type: str | None = None,
         reference_id: int | None = None,
     ) -> int:
+        require(self.actor, "products.manage")
         if not isinstance(quantity_change, int) or quantity_change == 0:
             raise ProductValidationError("يجب أن تكون حركة المخزون كمية صحيحة غير صفرية.")
         if movement_type not in {"purchase", "sale", "return", "adjustment", "damage"}:
@@ -102,7 +139,7 @@ class ProductService:
             raise ProductValidationError("حركة الشراء أو المرتجع يجب أن تزيد المخزون.")
         if movement_type in {"sale", "damage"} and quantity_change > 0:
             raise ProductValidationError("حركة البيع أو التلف يجب أن تنقص المخزون.")
-        with connect(self.database_path) as db:
+        with write_transaction(self.database_path) as db:
             row = db.execute(
                 "SELECT quantity_on_hand FROM products WHERE id=? AND active=1", (product_id,)
             ).fetchone()
@@ -117,13 +154,16 @@ class ProductService:
             )
             cur = db.execute(
                 """INSERT INTO stock_movements
-                (product_id, movement_type, quantity_change, reference_type, reference_id, notes)
-                VALUES (?, ?, ?, ?, ?, ?)""",
-                (product_id, movement_type, quantity_change, reference_type, reference_id, notes),
+                (product_id, movement_date, movement_type, quantity_change,
+                 reference_type, reference_id, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (product_id, local_now_str(), movement_type, quantity_change,
+                 reference_type, reference_id, notes),
             )
             return int(cur.lastrowid)
 
     def movements(self, product_id: int) -> list[dict]:
+        require(self.actor, "products.view")
         with connect(self.database_path) as db:
             rows = db.execute(
                 """SELECT * FROM stock_movements WHERE product_id=?

@@ -24,6 +24,7 @@ class AffordabilityResult:
     existing_commitments_da: int
     proposed_installment_da: int
     total_with_proposal_da: int
+    capacity_before_proposal_da: int
     remaining_capacity_da: int
     exceeds_one_third: bool
     warning_da: int
@@ -67,7 +68,10 @@ def assess_affordability(
         existing_commitments_da=existing,
         proposed_installment_da=proposed_installment_da,
         total_with_proposal_da=total,
-        remaining_capacity_da=limit - existing,
+        capacity_before_proposal_da=limit - existing,
+        # Capacity left *after* the proposed installment, so the figure
+        # shown to the owner already accounts for the new commitment.
+        remaining_capacity_da=limit - total,
         exceeds_one_third=warning > 0,
         warning_da=warning,
         months_used=tuple(m.month for m in valid_months),

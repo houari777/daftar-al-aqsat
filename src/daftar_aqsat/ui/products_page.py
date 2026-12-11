@@ -8,7 +8,10 @@ from PySide6.QtWidgets import (
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QInputDialog,
 )
 
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.products import ProductService, ProductValidationError
+from daftar_aqsat.ui.components import PaginationBar, confirm_summary
+from daftar_aqsat.ui.components import PaginationBar, confirm_summary
 
 
 class ProductDialog(QDialog):
@@ -60,9 +63,10 @@ class ProductDialog(QDialog):
 
 
 class ProductsPage(QWidget):
-    def __init__(self, database_path, parent=None):
+    def __init__(self, database_path, actor=None, parent=None):
         super().__init__(parent)
-        self.service = ProductService(Path(database_path))
+        self.actor = actor
+        self.service = ProductService(Path(database_path), actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root = QVBoxLayout(self)
         title = QLabel("المنتجات والمخزون")
@@ -71,9 +75,10 @@ class ProductsPage(QWidget):
         bar = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("بحث باسم المنتج أو الرمز أو الفئة...")
-        self.search.textChanged.connect(self.refresh)
+        self._page = 1
+        self.search.textChanged.connect(self._filter_changed)
         self.low_stock = QCheckBox("المخزون المنخفض فقط")
-        self.low_stock.stateChanged.connect(self.refresh)
+        self.low_stock.stateChanged.connect(self._filter_changed)
         add = QPushButton("＋ إضافة منتج")
         add.clicked.connect(self.add_product)
         edit = QPushButton("تعديل")
@@ -85,6 +90,8 @@ class ProductsPage(QWidget):
         bar.addWidget(add)
         bar.addWidget(edit)
         bar.addWidget(movement)
+        for _btn in (add, edit, movement):
+            _btn.setVisible(can(actor, "products.manage"))
         root.addLayout(bar)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -96,12 +103,27 @@ class ProductsPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.doubleClicked.connect(self.edit_product)
         root.addWidget(self.table, 1)
+        self.pagination = PaginationBar()
+        self.pagination.page_changed.connect(self._page_changed)
+        root.addWidget(self.pagination)
         self.status = QLabel()
         root.addWidget(self.status)
         self.refresh()
 
+    def _filter_changed(self, *_):
+        self._page = 1
+        self.refresh()
+
+    def _page_changed(self, page):
+        self._page = page
+        self.refresh()
+
     def refresh(self, *_):
-        products = self.service.list(self.search.text(), self.low_stock.isChecked())
+        result = self.service.list_page(
+            self.search.text(), self.low_stock.isChecked(), self._page)
+        self._page = result.page
+        products = result.items
+        self.pagination.set_page(result)
         self.table.setRowCount(len(products))
         for i, product in enumerate(products):
             values = (
@@ -115,7 +137,7 @@ class ProductsPage(QWidget):
                 cell = QTableWidgetItem(str(value))
                 cell.setData(Qt.ItemDataRole.UserRole, product["id"])
                 self.table.setItem(i, j, cell)
-        self.status.setText(f"عدد المنتجات: {len(products)}")
+        self.status.setText(f"إجمالي المنتجات: {result.total:,}")
 
     def selected_id(self):
         row = self.table.currentRow()
@@ -139,7 +161,7 @@ class ProductsPage(QWidget):
         product_id = self.selected_id()
         if product_id is None:
             return
-        product = next((p for p in self.service.list() if p["id"] == product_id), None)
+        product = self.service.get(product_id)
         if product is None:
             return
         dialog = ProductDialog(product, self)
@@ -155,7 +177,7 @@ class ProductsPage(QWidget):
         product_id = self.selected_id()
         if product_id is None:
             return
-        product = next((p for p in self.service.list() if p["id"] == product_id), None)
+        product = self.service.get(product_id)
         if product is None:
             return
         amount, ok = QInputDialog.getInt(
@@ -171,6 +193,15 @@ class ProductsPage(QWidget):
             "شراء": "purchase", "بيع": "sale", "مرتجع": "return",
             "تسوية": "adjustment", "تلف": "damage",
         }[label]
+        if not confirm_summary(
+                self, "تأكيد حركة مخزون",
+                f"المنتج: {product['name']}\n"
+                f"النوع: {label}\n"
+                f"الكمية: {amount:+,} — المخزون الحالي: "
+                f"{product['quantity_on_hand']:,} ← "
+                f"{product['quantity_on_hand'] + amount:,}",
+                "تسجيل الحركة"):
+            return
         try:
             self.service.adjust_stock(product_id, amount, movement_type)
             self.refresh()

@@ -9,6 +9,14 @@ description = "Arabic RTL installment sales management for a single Windows comp
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+# Development, test and packaging tools only; mirrors requirements-dev.txt.
+dev = [
+    "pytest>=8.0,<10",
+    "pyinstaller>=6.10,<7",
+    "ruff>=0.6,<1",
+]
+
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 
@@ -16,7 +24,7 @@ dependencies = {file = ["requirements.txt"]}
 where = ["src"]
 
 [tool.setuptools.package-data]
-daftar_aqsat = ["database/*.sql"]
+daftar_aqsat = ["database/*.sql", "ui/assets/icons/*.svg"]
 
 [project.scripts]
 daftar-al-aqsat = "daftar_aqsat.main:main"
@@ -24,3 +32,12 @@ daftar-al-aqsat = "daftar_aqsat.main:main"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+# Deliberately narrow: syntax errors and undefined names fail CI, while
+# style rules stay out until the older compact modules are reformatted.
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
