@@ -24,6 +24,9 @@ from daftar_aqsat.services.reversals import ReversalService
 from daftar_aqsat.core.labels import payment_method_label, status_label
 from daftar_aqsat.ui.components import PaginationBar, SearchableComboBox, confirm_summary
 from daftar_aqsat.ui.reversal_dialog import ask_reversal_reason
+from daftar_aqsat.ui.operations_dialogs import (
+    ExchangeDialog, PrepayDialog, RescheduleDialog,
+)
 
 
 class NewContractDialog(QDialog):
@@ -229,6 +232,16 @@ class ContractsPage(QWidget):
             btn.setVisible(can(actor, "contracts.transition"))
             action.addWidget(btn)
         add.setVisible(can(actor, "contracts.create"))
+        for label, handler, permission in [
+            ("تسديد مسبق", self.prepay_contract, "payments.collect"),
+            ("إعادة جدولة", self.reschedule_contract, "contracts.update"),
+            ("استبدال منتج العقد", self.exchange_contract_product,
+             "exchanges.create"),
+        ]:
+            btn = QPushButton(label)
+            btn.clicked.connect(handler)
+            btn.setVisible(can(actor, permission))
+            action.addWidget(btn)
         root.addLayout(action)
         self.status = QLabel("اختر عقداً لعرض الأقساط.")
         root.addWidget(self.status)
@@ -341,6 +354,45 @@ class ContractsPage(QWidget):
             QMessageBox.information(self, "تم الإلغاء", "أُلغي العقد وعاد المخزون.")
         except Exception as exc:
             QMessageBox.warning(self, "تعذر الإلغاء", str(exc))
+
+    def _selected_contract_or_warn(self):
+        contract_id = self.selected_contract_id()
+        if contract_id is None:
+            QMessageBox.information(self, "اختيار عقد", "حدد عقداً من الجدول أولاً.")
+        return contract_id
+
+    def prepay_contract(self):
+        contract_id = self._selected_contract_or_warn()
+        if contract_id is None:
+            return
+        dialog = PrepayDialog(self.database_path, actor=self.actor,
+                              contract_id=contract_id, parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.refresh_contracts()
+            self.refresh_installments()
+
+    def reschedule_contract(self):
+        contract_id = self._selected_contract_or_warn()
+        if contract_id is None:
+            return
+        dialog = RescheduleDialog(self.database_path, actor=self.actor,
+                                  contract_id=contract_id, parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.refresh_contracts()
+            self.refresh_installments()
+
+    def exchange_contract_product(self):
+        contract_id = self._selected_contract_or_warn()
+        if contract_id is None:
+            return
+        from daftar_aqsat.database.connection import connect
+        with connect(self.database_path) as db:
+            row = db.execute("SELECT customer_id FROM contracts WHERE id=?",
+                             (contract_id,)).fetchone()
+        dialog = ExchangeDialog(
+            self.database_path, actor=self.actor, parent=self,
+            customer_id=row[0] if row else None, contract_id=contract_id)
+        dialog.exec()
 
     def create_contract(self):
         if not self.customers.count():

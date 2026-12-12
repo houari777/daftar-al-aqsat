@@ -11,11 +11,12 @@ from PySide6.QtWidgets import (
 from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.reports import ReportService
 from daftar_aqsat.services.finance import FinanceService
+from daftar_aqsat.database.connection import connect
 
 
 class ReportsPage(QWidget):
     def __init__(self, database_path, actor=None, parent=None):
-        super().__init__(parent); self.actor=actor
+        super().__init__(parent); self.actor=actor; self.database_path=database_path
         self.service = ReportService(database_path, actor=actor)
         self.finance = FinanceService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
@@ -111,7 +112,42 @@ class ReportsPage(QWidget):
             btn.clicked.connect(lambda checked=False, p=pdf: self.export_filtered(p))
             row.addWidget(btn)
         root.addLayout(row)
+        filter_row = QHBoxLayout()
+        self.customer_filter = QComboBox(); self.product_filter = QComboBox()
+        self.employee_filter = QComboBox()
+        for combo, label in [(self.customer_filter, "كل الزبائن"),
+                             (self.product_filter, "كل المنتجات"),
+                             (self.employee_filter, "كل الموظفين")]:
+            combo.addItem(label, None); filter_row.addWidget(combo, 1)
+        root.addLayout(filter_row)
+        self._load_filters()
         root.addStretch(1)
+
+    def _load_filters(self):
+        try:
+            with connect(self.database_path) as db:
+                for row in db.execute("SELECT id, full_name FROM customers ORDER BY full_name"):
+                    self.customer_filter.addItem(row["full_name"], row["id"])
+                for row in db.execute("SELECT id, name FROM products ORDER BY name"):
+                    self.product_filter.addItem(row["name"], row["id"])
+                for row in db.execute("SELECT id, username FROM users ORDER BY username"):
+                    self.employee_filter.addItem(row["username"], row["id"])
+        except Exception:
+            pass  # filters stay optional; export still validates in service
+
+    def refresh(self):
+        self.refresh_finance()
+        current = [c.currentData() for c in
+                   (self.customer_filter, self.product_filter, self.employee_filter)]
+        for combo in (self.customer_filter, self.product_filter, self.employee_filter):
+            while combo.count() > 1:
+                combo.removeItem(1)
+        self._load_filters()
+        for combo, value in zip(
+                (self.customer_filter, self.product_filter, self.employee_filter), current):
+            index = combo.findData(value)
+            if index >= 0:
+                combo.setCurrentIndex(index)
 
     def _period_values(self):
         return (
@@ -190,7 +226,10 @@ class ReportsPage(QWidget):
             return
         try:
             fn = self.service.export_filtered_pdf if pdf else self.service.export_filtered_excel
-            result = fn(path, kind, start_date=start, end_date=end)
+            result = fn(path, kind, start_date=start, end_date=end,
+                        customer_id=self.customer_filter.currentData(),
+                        product_id=self.product_filter.currentData(),
+                        employee_id=self.employee_filter.currentData())
             QMessageBox.information(self, "تم التصدير", f"تم حفظ التقرير:\n{result}")
         except Exception as exc:
             QMessageBox.critical(self, "فشل التصدير", str(exc))

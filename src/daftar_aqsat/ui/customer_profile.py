@@ -17,6 +17,7 @@ from daftar_aqsat.services.documents import DocumentService, DocumentStorageErro
 from daftar_aqsat.services.operations import OperationsService
 from daftar_aqsat.services.salaries import SalaryService, SalaryValidationError
 from daftar_aqsat.services.ocr import LocalOCR, OCRError
+from daftar_aqsat.services.scanner import ScannerService, ScannerUnavailableError
 from daftar_aqsat.services.settings import SettingsService
 
 
@@ -85,6 +86,36 @@ class CustomerProfileDialog(QDialog):
         doc_bar.addWidget(add_doc)
         doc_bar.addWidget(ocr_btn)
         root.addLayout(doc_bar)
+        # Direct scanning (WIA/TWAIN on Windows).  Discovery is manual:
+        # probing COM on dialog open could stall the UI.  With no device
+        # selected the Windows scan dialog is used as the picker.
+        self.scanner = ScannerService(actor=actor)
+        scan_bar = QHBoxLayout()
+        self.scanner_device = QComboBox()
+        self.scanner_device.addItem("الماسح: اضغط «اكتشاف» أو امسح بحوار Windows", None)
+        discover_btn = QPushButton("اكتشاف الماسح")
+        discover_btn.clicked.connect(self.discover_scanners)
+        self.scan_dpi = QComboBox()
+        for dpi in (150, 200, 300, 600):
+            self.scan_dpi.addItem(f"{dpi} dpi", dpi)
+        self.scan_dpi.setCurrentIndex(2)
+        self.scan_color = QComboBox()
+        for label, key in [("ملوّن", "color"), ("رمادي", "grayscale"),
+                           ("أبيض وأسود", "black_white")]:
+            self.scan_color.addItem(label, key)
+        self.scan_format = QComboBox()
+        for label, key in [("PNG", "png"), ("JPG", "jpg"),
+                           ("TIFF", "tiff"), ("PDF", "pdf")]:
+            self.scan_format.addItem(label, key)
+        scan_btn = QPushButton("مسح وثيقة بالماسح")
+        scan_btn.clicked.connect(self.scan_document)
+        scan_bar.addWidget(self.scanner_device, 2)
+        scan_bar.addWidget(discover_btn)
+        scan_bar.addWidget(self.scan_dpi)
+        scan_bar.addWidget(self.scan_color)
+        scan_bar.addWidget(self.scan_format)
+        scan_bar.addWidget(scan_btn)
+        root.addLayout(scan_bar)
         self.docs_table = QTableWidget(0, 3)
         self.docs_table.setHorizontalHeaderLabels(["نوع الوثيقة", "اسم الملف", "حالة OCR"])
         self.docs_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -152,6 +183,61 @@ class CustomerProfileDialog(QDialog):
             QMessageBox.information(self, "تم الحفظ", "تمت أرشفة نسخة محلية من الوثيقة.")
         except (DocumentStorageError, OSError) as exc:
             QMessageBox.warning(self, "تعذر حفظ الوثيقة", str(exc))
+
+    def discover_scanners(self):
+        try:
+            status = self.scanner.discover()
+        except Exception as exc:
+            QMessageBox.warning(self, "الماسح", str(exc))
+            return
+        self.scanner_device.clear()
+        for device in status["devices"]:
+            label = f"{device['name']} ({device['backend'].upper()})"
+            self.scanner_device.addItem(
+                label, (device["backend"], device["id"]))
+        if not status["devices"]:
+            self.scanner_device.addItem(
+                "لا ماسح مكتشف — استورد ملفًا ممسوحًا", None)
+            QMessageBox.information(self, "الماسح", status["message"])
+
+    def scan_document(self):
+        import tempfile
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtWidgets import QApplication
+        selection = self.scanner_device.currentData()
+        backend, device_id = selection if selection else ("auto", None)
+        fmt = self.scan_format.currentData()
+        suffix = {"png": ".png", "jpg": ".jpg",
+                  "tiff": ".tiff", "pdf": ".pdf"}[fmt]
+        handle, temp_name = tempfile.mkstemp(
+            prefix="daftar-scan-", suffix=suffix)
+        import os
+        os.close(handle)
+        temp_path = Path(temp_name)
+        QApplication.setOverrideCursor(_Qt.CursorShape.WaitCursor)
+        try:
+            self.scanner.scan_to_file(
+                temp_path, device_id=device_id, backend=backend,
+                dpi=self.scan_dpi.currentData(),
+                color_mode=self.scan_color.currentData(),
+                image_format=fmt,
+                # No explicit device -> let Windows show its picker.
+                use_dialog=device_id is None)
+            self.documents.add(
+                self.customer.id, self.doc_type.currentData(), temp_path)
+        except (ScannerUnavailableError, DocumentStorageError,
+                OSError) as exc:
+            QMessageBox.warning(self, "تعذر المسح", str(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+            temp_path.unlink(missing_ok=True)
+        self.refresh_documents()
+        self.refresh_summary()
+        message = "تم مسح الوثيقة وأرشفتها محليًا."
+        if self.scanner.last_warnings:
+            message += "\n" + "\n".join(self.scanner.last_warnings)
+        QMessageBox.information(self, "تم المسح", message)
 
     def run_ocr(self):
         if getattr(self, "_ocr_worker", None) is not None:

@@ -11,3 +11,6 @@ argon2-cffi>=23.1,<26
 cryptography>=42,<47
 arabic-reshaper>=3.0,<4
 python-bidi>=0.6,<0.7
+# WIA scanner access (Windows only; ignored elsewhere).  TWAIN via
+# the optional pytwain extra: pip install ".[scanner]"
+pywin32>=306; sys_platform == "win32"

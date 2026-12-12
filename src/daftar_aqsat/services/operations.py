@@ -276,7 +276,227 @@ class OperationsService:
             record_audit(db, self.actor, "stock_count_approved", "stock_counts",
                          stock_count_id, "اعتماد جرد وتسوية المخزون")
 
+    def stock_counts(self, status=None):
+        """Stock-count headers with difference summary (newest first)."""
+        require(self.actor, "products.view")
+        with connect(self.database_path) as db:
+            rows = db.execute(
+                """SELECT sc.*,
+                     COUNT(sci.id) AS item_count,
+                     COALESCE(SUM(CASE WHEN sci.difference_quantity<>0
+                                  THEN 1 ELSE 0 END),0) AS differing_items,
+                     COALESCE(SUM(sci.difference_quantity),0) AS net_difference
+                   FROM stock_counts sc
+                   LEFT JOIN stock_count_items sci ON sci.stock_count_id=sc.id
+                   WHERE (? IS NULL OR sc.status=?)
+                   GROUP BY sc.id ORDER BY sc.id DESC LIMIT 200""",
+                (status, status)).fetchall()
+        return [dict(r) for r in rows]
+
+    def stock_count_details(self, stock_count_id):
+        """One count with per-product expected/counted/difference rows."""
+        require(self.actor, "products.view")
+        with connect(self.database_path) as db:
+            head = db.execute("SELECT * FROM stock_counts WHERE id=?",
+                              (stock_count_id,)).fetchone()
+            if head is None:
+                raise LookupError("محضر الجرد غير موجود.")
+            items = db.execute(
+                """SELECT sci.*,p.name AS product_name,p.sku,
+                     p.quantity_on_hand AS current_quantity
+                   FROM stock_count_items sci
+                   JOIN products p ON p.id=sci.product_id
+                   WHERE sci.stock_count_id=? ORDER BY p.name COLLATE NOCASE""",
+                (stock_count_id,)).fetchall()
+        result = dict(head)
+        result["items"] = [dict(r) for r in items]
+        result["differing_items"] = sum(
+            1 for r in result["items"] if r["difference_quantity"])
+        result["net_difference"] = sum(
+            r["difference_quantity"] for r in result["items"])
+        return result
+
+    def update_stock_count_draft(self, stock_count_id, counted, notes=None):
+        """Correct counted quantities on a draft before approval.
+
+        The expected snapshot taken when the product first entered the
+        count is preserved, so differences stay honest; newly added
+        products snapshot the current stock as their expected quantity.
+        """
+        require(self.actor, "stock.count")
+        if not counted:
+            raise OperationValidationError("أدخل كمية معدودة واحدة على الأقل.")
+        with write_transaction(self.database_path) as db:
+            head = db.execute("SELECT status FROM stock_counts WHERE id=?",
+                              (stock_count_id,)).fetchone()
+            if head is None:
+                raise LookupError("محضر الجرد غير موجود.")
+            if head["status"] != "draft":
+                raise OperationValidationError("لا يمكن تعديل محضر جرد غير مسودة.")
+            for product_id, quantity in counted.items():
+                if not isinstance(quantity, int) or quantity < 0:
+                    raise OperationValidationError(
+                        "الكمية المعدودة يجب أن تكون عددًا غير سالب.")
+                existing = db.execute(
+                    "SELECT expected_quantity FROM stock_count_items"
+                    " WHERE stock_count_id=? AND product_id=?",
+                    (stock_count_id, product_id)).fetchone()
+                if existing is not None:
+                    db.execute(
+                        "UPDATE stock_count_items SET counted_quantity=?,"
+                        " difference_quantity=? WHERE stock_count_id=? AND product_id=?",
+                        (quantity, quantity - int(existing[0]),
+                         stock_count_id, product_id))
+                else:
+                    row = db.execute(
+                        "SELECT quantity_on_hand FROM products"
+                        " WHERE id=? AND active=1", (product_id,)).fetchone()
+                    if row is None:
+                        raise LookupError("منتج في الجرد غير موجود.")
+                    expected = int(row[0])
+                    db.execute(
+                        "INSERT INTO stock_count_items(stock_count_id,product_id,"
+                        "expected_quantity,counted_quantity,difference_quantity)"
+                        " VALUES(?,?,?,?,?)",
+                        (stock_count_id, product_id, expected, quantity,
+                         quantity - expected))
+            if notes is not None:
+                db.execute("UPDATE stock_counts SET notes=? WHERE id=?",
+                           (notes.strip() or None, stock_count_id))
+
+    def cancel_stock_count(self, stock_count_id):
+        """Abandon a draft count; approved counts are history, never undone."""
+        require(self.actor, "stock.count")
+        with write_transaction(self.database_path) as db:
+            head = db.execute("SELECT status FROM stock_counts WHERE id=?",
+                              (stock_count_id,)).fetchone()
+            if head is None:
+                raise LookupError("محضر الجرد غير موجود.")
+            if head["status"] != "draft":
+                raise OperationValidationError("لا يمكن إلغاء محضر جرد غير مسودة.")
+            db.execute("UPDATE stock_counts SET status='cancelled' WHERE id=?",
+                       (stock_count_id,))
+            record_audit(db, self.actor, "stock_count_cancelled", "stock_counts",
+                         stock_count_id, "إلغاء مسودة جرد قبل الاعتماد")
+
     # -- contracts: early settlement allocation + documented reschedule
+    def _contract_open_installments(self, db, contract_id):
+        return db.execute(
+            """SELECT i.id,i.installment_no,i.due_date,i.status,
+                 i.amount_due_da,
+                 COALESCE(SUM(p.amount_da),0) AS paid_da,
+                 i.amount_due_da-COALESCE(SUM(p.amount_da),0) AS balance_da
+               FROM installments i
+               LEFT JOIN payments p ON p.installment_id=i.id
+               JOIN contracts c ON c.id=i.contract_id
+               WHERE i.contract_id=? AND c.status='active'
+                 AND i.status NOT IN ('paid','waived')
+               GROUP BY i.id HAVING balance_da>0
+               ORDER BY i.due_date,i.installment_no""",
+            (contract_id,)).fetchall()
+
+    def prepay_preview(self, contract_id, amount_da=None):
+        """Open balance + how an early payment would be allocated.
+
+        Writes nothing; the dialog shows this allocation before the user
+        confirms, and ``prepay_contract`` applies the same oldest-first
+        rule for real.
+        """
+        require(self.actor, "payments.collect")
+        if amount_da is not None and (
+                not isinstance(amount_da, int) or amount_da <= 0):
+            raise OperationValidationError(
+                "مبلغ التسديد المسبق يجب أن يكون أكبر من صفر.")
+        with connect(self.database_path) as db:
+            contract = db.execute(
+                """SELECT c.*,cu.full_name FROM contracts c
+                   JOIN customers cu ON cu.id=c.customer_id WHERE c.id=?""",
+                (contract_id,)).fetchone()
+            if contract is None:
+                raise LookupError("العقد غير موجود.")
+            rows = self._contract_open_installments(db, contract_id)
+        balance = sum(int(r["balance_da"]) for r in rows)
+        if amount_da is not None and amount_da > balance:
+            raise OperationValidationError(
+                f"المبلغ يتجاوز رصيد العقد المتبقي ({balance:,} دج).")
+        remaining = amount_da or 0
+        allocation = []
+        for row in rows:
+            applied = min(remaining, int(row["balance_da"]))
+            remaining -= applied
+            allocation.append({
+                "installment_id": int(row["id"]),
+                "installment_no": int(row["installment_no"]),
+                "due_date": row["due_date"],
+                "amount_due_da": int(row["amount_due_da"]),
+                "paid_da": int(row["paid_da"]),
+                "balance_da": int(row["balance_da"]),
+                "applied_da": applied,
+                "remaining_after_da": int(row["balance_da"]) - applied,
+            })
+        return {"contract_id": contract_id,
+                "contract_number": contract["contract_number"],
+                "customer_name": contract["full_name"],
+                "contract_status": contract["status"],
+                "balance_da": balance, "allocation": allocation}
+
+    def reschedule_preview(self, contract_id, new_count, first_due_date):
+        """Proposed schedule for rescheduling; writes nothing.
+
+        Raises the same validation errors ``reschedule_contract`` would,
+        so the dialog can show the blocker instead of failing on save.
+        """
+        require(self.actor, "contracts.update")
+        if not isinstance(new_count, int) or new_count <= 0:
+            raise OperationValidationError(
+                "عدد الأقساط الجديد يجب أن يكون أكبر من صفر.")
+        try:
+            first = date.fromisoformat(first_due_date)
+        except (TypeError, ValueError) as exc:
+            raise OperationValidationError("تاريخ أول استحقاق غير صالح.") from exc
+        with connect(self.database_path) as db:
+            contract = db.execute(
+                """SELECT c.*,cu.full_name FROM contracts c
+                   JOIN customers cu ON cu.id=c.customer_id WHERE c.id=?""",
+                (contract_id,)).fetchone()
+            if contract is None or contract["status"] != "active":
+                raise OperationValidationError("العقد غير موجود أو غير نشط.")
+            rows = db.execute(
+                """SELECT i.*,COALESCE(SUM(p.amount_da),0) paid FROM installments i
+                   LEFT JOIN payments p ON p.installment_id=i.id
+                   WHERE i.contract_id=? GROUP BY i.id ORDER BY i.installment_no""",
+                (contract_id,)).fetchall()
+        unpaid = [r for r in rows if r["status"] not in ("paid", "waived")
+                  and int(r["paid"]) == 0]
+        partial = [r for r in rows if r["status"] not in ("paid", "waived")
+                   and int(r["paid"]) > 0]
+        if partial:
+            raise OperationValidationError(
+                "يوجد قسط مسدد جزئيًا؛ سدّده كاملًا أو أعد الجدولة بعده.")
+        balance = sum(int(r["amount_due_da"]) for r in unpaid)
+        if balance <= 0:
+            raise OperationValidationError("لا يوجد رصيد قابل لإعادة الجدولة.")
+        if new_count > balance:
+            raise OperationValidationError(
+                "عدد الأقساط أكبر من الرصيد؛ ستظهر أقساط صفرية.")
+        from daftar_aqsat.services.contracts import add_months
+        base, remainder = divmod(balance, new_count)
+        amounts = [base + (1 if i < remainder else 0) for i in range(new_count)]
+        start_no = max([int(r["installment_no"]) for r in rows
+                        if r["status"] in ("paid", "waived")], default=0)
+        return {
+            "contract_id": contract_id,
+            "contract_number": contract["contract_number"],
+            "customer_name": contract["full_name"],
+            "balance_da": balance,
+            "current_unpaid_count": len(unpaid),
+            "schedule": [
+                {"installment_no": start_no + i + 1,
+                 "due_date": add_months(first, i).isoformat(),
+                 "amount_due_da": amounts[i]}
+                for i in range(new_count)],
+        }
+
     def prepay_contract(self, contract_id, amount_da, payment_method="cash", notes=""):
         """Allocate an early payment across earliest unpaid installments."""
         require(self.actor, "payments.collect")
@@ -385,6 +605,53 @@ class OperationsService:
             return int(cur.lastrowid)
 
     # -- exchange + purchase returns + supplier statement
+    def exchange_preview(self, customer_id, returned_product_id, returned_quantity,
+                         returned_value_da, replacement_product_id,
+                         replacement_quantity, replacement_value_da):
+        """Difference + stock feasibility for an exchange; writes nothing."""
+        require(self.actor, "exchanges.create")
+        values = (returned_quantity, replacement_quantity,
+                  returned_value_da, replacement_value_da)
+        if any(not isinstance(v, int) for v in values) or returned_quantity <= 0 \
+                or replacement_quantity <= 0 or returned_value_da < 0 \
+                or replacement_value_da < 0:
+            raise OperationValidationError("كميات وقيم الاستبدال غير صالحة.")
+        with connect(self.database_path) as db:
+            customer = db.execute("SELECT full_name FROM customers WHERE id=?",
+                                  (customer_id,)).fetchone()
+            if customer is None:
+                raise LookupError("الزبون غير موجود.")
+            products = {}
+            for product_id in {returned_product_id, replacement_product_id}:
+                row = db.execute(
+                    "SELECT * FROM products WHERE id=? AND active=1",
+                    (product_id,)).fetchone()
+                if row is None:
+                    raise LookupError("منتج في الاستبدال غير موجود أو غير نشط.")
+                products[product_id] = dict(row)
+        returned = products[returned_product_id]
+        replacement = products[replacement_product_id]
+        # Same product both ways: the returned units land before the
+        # replacement units leave, exactly as exchange_product applies it.
+        available = int(replacement["quantity_on_hand"]) + (
+            returned_quantity if returned_product_id == replacement_product_id else 0)
+        difference = replacement_value_da - returned_value_da
+        return {
+            "customer_name": customer["full_name"],
+            "returned_product_name": returned["name"],
+            "replacement_product_name": replacement["name"],
+            "returned_stock_after": int(returned["quantity_on_hand"]) + returned_quantity
+            - (replacement_quantity
+               if returned_product_id == replacement_product_id else 0),
+            "replacement_stock_on_hand": int(replacement["quantity_on_hand"]),
+            "replacement_available": available,
+            "stock_sufficient": available >= replacement_quantity,
+            "price_difference_da": difference,
+            "settlement_direction": (
+                "customer_pays" if difference > 0
+                else "shop_refunds" if difference < 0 else "even"),
+        }
+
     def exchange_product(self, customer_id, returned_product_id, returned_quantity,
                          returned_value_da, replacement_product_id, replacement_quantity,
                          replacement_value_da, settlement_method="cash",
@@ -397,6 +664,9 @@ class OperationsService:
             raise OperationValidationError("كميات وقيم الاستبدال غير صالحة.")
         difference = replacement_value_da - returned_value_da
         with write_transaction(self.database_path) as db:
+            if not db.execute("SELECT 1 FROM customers WHERE id=?",
+                              (customer_id,)).fetchone():
+                raise LookupError("الزبون غير موجود.")
             session_id = _open_session(db, settlement_method) if difference else None
             for product_id, delta, kind in (
                     (returned_product_id, returned_quantity, "return"),
@@ -439,6 +709,43 @@ class OperationsService:
                          exchange_id, f"استبدال بفرق سعر {difference:,} دج")
             return exchange_id
 
+    def purchase_return_items(self, purchase_id):
+        """Invoice lines with how much may still go back to the supplier.
+
+        ``max_returnable`` is capped by both the not-yet-returned purchased
+        quantity and the stock actually on hand, mirroring the checks in
+        ``return_purchase``.
+        """
+        require(self.actor, "purchases.view")
+        with connect(self.database_path) as db:
+            purchase = db.execute(
+                """SELECT p.*,s.name AS supplier_name FROM purchases p
+                   JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?""",
+                (purchase_id,)).fetchone()
+            if purchase is None:
+                raise LookupError("فاتورة الشراء غير موجودة.")
+            rows = db.execute(
+                """SELECT pi.id AS purchase_item_id,pi.product_id,pi.quantity,
+                     pi.unit_cost_da,p.name AS product_name,p.sku,
+                     p.quantity_on_hand,
+                     COALESCE((SELECT SUM(pri.quantity) FROM purchase_return_items pri
+                               WHERE pri.purchase_item_id=pi.id),0) AS returned_quantity
+                   FROM purchase_items pi
+                   JOIN products p ON p.id=pi.product_id
+                   WHERE pi.purchase_id=? ORDER BY pi.id""",
+                (purchase_id,)).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["returnable_quantity"] = max(
+                0, int(item["quantity"]) - int(item["returned_quantity"]))
+            item["max_returnable"] = min(
+                item["returnable_quantity"], int(item["quantity_on_hand"]))
+            items.append(item)
+        result = dict(purchase)
+        result["items"] = items
+        return result
+
     def return_purchase(self, purchase_id, items, settlement_method="credit", notes=""):
         require(self.actor, "purchase_returns.create")
         if settlement_method not in {"cash", "bank_transfer", "cheque", "credit", "other"}:
@@ -449,6 +756,16 @@ class OperationsService:
             purchase = db.execute("SELECT * FROM purchases WHERE id=?", (purchase_id,)).fetchone()
             if purchase is None:
                 raise LookupError("فاتورة الشراء غير موجودة.")
+            # Aggregate duplicate lines first so caps apply to the sum.
+            aggregated: dict = {}
+            for item in items:
+                quantity = item.get("quantity")
+                if not isinstance(quantity, int) or quantity <= 0:
+                    raise OperationValidationError("بند مرتجع الشراء غير صالح.")
+                key = item.get("purchase_item_id")
+                aggregated[key] = aggregated.get(key, 0) + quantity
+            items = [{"purchase_item_id": key, "quantity": quantity}
+                     for key, quantity in aggregated.items()]
             total, prepared = 0, []
             for item in items:
                 row = db.execute(
@@ -584,6 +901,29 @@ class OperationsService:
                 "UPDATE maintenance_orders SET parts_cost_da=parts_cost_da+? WHERE id=?",
                 (quantity * unit_cost_da, order_id))
             return int(cur.lastrowid)
+
+    def maintenance_order(self, order_id):
+        """One maintenance order with customer/product and its parts."""
+        require(self.actor, "maintenance.view")
+        with connect(self.database_path) as db:
+            row = db.execute(
+                """SELECT m.*,cu.full_name,p.name AS product_name
+                   FROM maintenance_orders m
+                   JOIN customers cu ON cu.id=m.customer_id
+                   LEFT JOIN products p ON p.id=m.product_id
+                   WHERE m.id=?""", (order_id,)).fetchone()
+            if row is None:
+                raise LookupError("طلب الصيانة غير موجود.")
+            parts = db.execute(
+                """SELECT mp.*,p.name AS product_name FROM maintenance_parts mp
+                   LEFT JOIN products p ON p.id=mp.product_id
+                   WHERE mp.maintenance_order_id=? ORDER BY mp.id""",
+                (order_id,)).fetchall()
+        result = dict(row)
+        result["parts"] = [dict(p) for p in parts]
+        result["total_cost_da"] = int(result["parts_cost_da"]) + int(
+            result["labor_cost_da"])
+        return result
 
     def maintenance_orders(self, status=None, search=""):
         require(self.actor, "maintenance.view")

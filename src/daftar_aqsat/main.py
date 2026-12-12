@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QMessageBox, QButtonGroup,
 )
 
+from daftar_aqsat import __version__
 from daftar_aqsat.core.local_time import local_today
 from daftar_aqsat.core.permissions import Actor, ROLE_LABELS, can
 from daftar_aqsat.database.connection import initialize_database
@@ -113,9 +114,23 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
+        # Only construct pages this role may open: several pages load
+        # permission-gated data in their constructors, so building every
+        # page for every role raised PermissionDenied for e.g. a cashier
+        # (suppliers) or a viewer (sales).  Disallowed indices keep an
+        # empty placeholder so navigation indices stay stable.
+        self._allowed_pages = {
+            "owner": set(range(12)),
+            "manager": {0, 1, 2, 3, 4, 5, 6, 7, 9, 11},
+            "cashier": {0, 1, 2, 3, 4, 6, 11},
+            "viewer": {0, 2, 3, 4, 7, 9},
+        }.get(self.current_user["role"], {0})
         self.pages = QStackedWidget()
-        for factory in self._page_factories():
-            self.pages.addWidget(polish_page(factory()))
+        for index, factory in enumerate(self._page_factories()):
+            if index in self._allowed_pages:
+                self.pages.addWidget(polish_page(factory()))
+            else:
+                self.pages.addWidget(QWidget())
         settings_page = self.pages.widget(8)
         if isinstance(settings_page, SettingsPage):
             settings_page.restored.connect(self.logout)
@@ -175,18 +190,12 @@ class MainWindow(QMainWindow):
 
         # Navigation mirrors the service-layer permission matrix; the
         # services still enforce it if a screen is reached anyway.
-        allowed_pages = {
-            "owner": set(range(12)),
-            "manager": {0, 1, 2, 3, 4, 5, 6, 7, 9, 11},
-            "cashier": {0, 1, 2, 3, 4, 6, 11},
-            "viewer": {0, 2, 3, 4, 7, 9},
-        }.get(self.current_user["role"], {0})
+        allowed_pages = self._allowed_pages
 
         nav_group = QButtonGroup(self)
         nav_group.setExclusive(True)
         self.nav_buttons = {}
         self._nav_group_labels = []
-        self._allowed_pages = allowed_pages
         for group_title, indices in NAV_GROUPS:
             visible = [i for i in indices if i in allowed_pages]
             if not visible:
@@ -230,7 +239,7 @@ class MainWindow(QMainWindow):
         self._logout_button = logout_btn
         self._user_card = self._build_user_card()
         side_layout.addWidget(self._user_card)
-        version = QLabel("الإصدار المحلي  •  Windows")
+        version = QLabel(f"الإصدار {__version__}  •  Windows")
         version.setObjectName("sideVersion")
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._version_label = version
@@ -668,7 +677,13 @@ class SessionController(QObject):
 
 
 def main():
+    # Shop data lives in the per-user app-data directory, never in the
+    # install folder or the PyInstaller temp dir, so upgrades and
+    # uninstalling the program cannot touch the database/documents.
     data_dir = Path(user_data_dir(APP_NAME, APP_VENDOR))
+    for folder in (data_dir, data_dir / "documents",
+                   data_dir / "backups"):
+        folder.mkdir(parents=True, exist_ok=True)
     database_path = data_dir / "daftar_al_aqsat.sqlite3"
     schema_path = BASE_DIR / "database" / "schema.sql"
 
@@ -683,6 +698,12 @@ def main():
             "أغلق النسخة المفتوحة أولاً، ثم حاول من جديد.")
         return 1
     app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setOrganizationName(APP_VENDOR)
+    icon_path = BASE_DIR / "ui" / "assets" / "app.png"
+    if icon_path.is_file():
+        from PySide6.QtGui import QIcon
+        app.setWindowIcon(QIcon(str(icon_path)))
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     app.setQuitOnLastWindowClosed(False)
     apply_theme(app)

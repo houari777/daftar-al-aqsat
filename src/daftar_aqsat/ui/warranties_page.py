@@ -7,6 +7,9 @@ from daftar_aqsat.core.labels import status_label
 from daftar_aqsat.services.warranties import WarrantyService
 from daftar_aqsat.services.operations import OperationsService
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.ui.operations_dialogs import (
+    MaintenanceCreateDialog, MaintenancePartDialog, MaintenanceUpdateDialog,
+)
 
 
 class WarrantyDialog(QDialog):
@@ -35,10 +38,12 @@ class WarrantiesPage(QWidget):
         self.alerts=QLabel(""); self.alerts.setWordWrap(True); root.addWidget(self.alerts)
         mtitle=QLabel("طلبات الصيانة"); mtitle.setObjectName("sectionTitle"); root.addWidget(mtitle)
         mbar=QHBoxLayout(); madd=QPushButton("طلب صيانة جديد"); madd.clicked.connect(self.add_maintenance)
-        mstatus=QPushButton("تحديث حالة الصيانة"); mstatus.clicked.connect(self.update_maintenance)
-        madd.setVisible(can(actor,"maintenance.create")); mstatus.setVisible(can(actor,"maintenance.update"))
-        mbar.addWidget(madd); mbar.addWidget(mstatus); mbar.addStretch(1); root.addLayout(mbar)
-        self.mtable=QTableWidget(0,7); self.mtable.setHorizontalHeaderLabels(["الطلب","الزبون","المنتج","الرقم التسلسلي","الحالة","القطع (دج)","المحصل (دج)"])
+        mstatus=QPushButton("تفاصيل وتحديث الصيانة"); mstatus.clicked.connect(self.update_maintenance)
+        mpart=QPushButton("إضافة قطعة غيار"); mpart.clicked.connect(self.add_maintenance_part)
+        madd.setVisible(can(actor,"maintenance.create")); mstatus.setVisible(can(actor,"maintenance.update")); mpart.setVisible(can(actor,"maintenance.update"))
+        mbar.addWidget(madd); mbar.addWidget(mstatus); mbar.addWidget(mpart); mbar.addStretch(1); root.addLayout(mbar)
+        self.mtable=QTableWidget(0,9); self.mtable.setHorizontalHeaderLabels(["الطلب","الزبون","المنتج","الرقم التسلسلي","الحالة","القطع (دج)","اليد العاملة (دج)","المحصل (دج)","الوعد بالتسليم"])
+        self.mtable.doubleClicked.connect(self.update_maintenance)
         self.mtable.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.mtable.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.mtable.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); root.addWidget(self.mtable)
         self.refresh()
 
@@ -81,34 +86,42 @@ class WarrantiesPage(QWidget):
         self.mtable.setRowCount(len(rows))
         labels={"received":"مستلم","diagnosing":"تشخيص","waiting_parts":"بانتظار القطع","repairing":"قيد الإصلاح","ready":"جاهز","delivered":"سُلّم","cancelled":"ملغي"}
         for i,x in enumerate(rows):
-            vals=[x["order_number"],x["full_name"],x.get("product_name") or "-",x.get("serial_number") or "-",labels.get(x["status"],x["status"]),x["parts_cost_da"],x["charged_da"]]
+            vals=[x["order_number"],x["full_name"],x.get("product_name") or "-",x.get("serial_number") or "-",labels.get(x["status"],x["status"]),x["parts_cost_da"],x["labor_cost_da"],x["charged_da"],x.get("promised_at") or "-"]
             for j,v in enumerate(vals):
                 cell=QTableWidgetItem(str(v)); cell.setData(Qt.ItemDataRole.UserRole,x["id"]); self.mtable.setItem(i,j,cell)
 
     def add_maintenance(self):
-        with connect(self.db) as db:
-            customers=[dict(r) for r in db.execute("SELECT id,full_name FROM customers ORDER BY full_name")]
-        if not customers: QMessageBox.information(self,"لا زبائن","أضف زبونًا أولًا."); return
-        names=[c["full_name"] for c in customers]
-        name,ok=QInputDialog.getItem(self,"طلب صيانة","الزبون:",names,0,False)
-        if not ok:return
-        fault,ok=QInputDialog.getText(self,"طلب صيانة","وصف العطل:")
-        if not ok or not fault.strip():return
-        serial,ok=QInputDialog.getText(self,"طلب صيانة","الرقم التسلسلي (اختياري):")
-        if not ok:return
-        customer=customers[names.index(name)]
         try:
-            self.ops.create_maintenance(customer["id"],fault,serial_number=serial)
+            warranties=self.service.list()
+        except Exception:
+            warranties=[]
+        dialog=MaintenanceCreateDialog(self.db,actor=self.actor,parent=self,warranties=warranties)
+        if dialog.exec()==QDialog.DialogCode.Accepted:
             self.refresh_maintenance()
-        except Exception as e: QMessageBox.warning(self,"الصيانة",str(e))
 
-    def update_maintenance(self):
+    def _selected_maintenance_id(self):
         row=self.mtable.currentRow()
-        if row<0: QMessageBox.information(self,"اختيار","حدد طلب صيانة."); return
-        oid=self.mtable.item(row,0).data(Qt.ItemDataRole.UserRole)
-        labels={"مستلم":"received","تشخيص":"diagnosing","بانتظار القطع":"waiting_parts","قيد الإصلاح":"repairing","جاهز":"ready","سُلّم":"delivered","ملغي":"cancelled"}
-        val,ok=QInputDialog.getItem(self,"حالة الصيانة","الحالة الجديدة:",list(labels),0,False)
-        if not ok:return
+        if row<0:
+            QMessageBox.information(self,"اختيار","حدد طلب صيانة من الجدول أولاً.")
+            return None
+        return self.mtable.item(row,0).data(Qt.ItemDataRole.UserRole)
+
+    def update_maintenance(self,*_):
+        oid=self._selected_maintenance_id()
+        if oid is None:return
         try:
-            self.ops.update_maintenance(oid,status=labels[val]); self.refresh_maintenance()
-        except Exception as e: QMessageBox.warning(self,"الصيانة",str(e))
+            dialog=MaintenanceUpdateDialog(self.db,actor=self.actor,order_id=oid,parent=self)
+        except Exception as e:
+            QMessageBox.warning(self,"الصيانة",str(e)); return
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            self.refresh_maintenance()
+
+    def add_maintenance_part(self):
+        oid=self._selected_maintenance_id()
+        if oid is None:return
+        try:
+            dialog=MaintenancePartDialog(self.db,actor=self.actor,order_id=oid,parent=self)
+        except Exception as e:
+            QMessageBox.warning(self,"الصيانة",str(e)); return
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            self.refresh_maintenance()

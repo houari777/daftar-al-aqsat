@@ -9,6 +9,7 @@ from bidi.algorithm import get_display
 
 from daftar_aqsat.core.permissions import Actor, require
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.pdf_text import find_arabic_font
 from daftar_aqsat.services.settings import SettingsService
 
 
@@ -37,15 +38,11 @@ class ReceiptService:
         payment = self.get_payment(payment_id)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        font_candidates = [
-            Path("C:/Windows/Fonts/arial.ttf"),
-            Path("C:/Windows/Fonts/tahoma.ttf"),
-            Path("C:/Windows/Fonts/seguiemj.ttf"),
-        ]
-        font_path = next((candidate for candidate in font_candidates if candidate.exists()), None)
+        font_path = find_arabic_font()  # bundled Noto Sans Arabic first
         if font_path is None:
-            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
-        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+            raise RuntimeError("لم يتم العثور على خط عربي مضمّن أو في النظام.")
+        if "ReceiptArabic" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
         font_name = "ReceiptArabic"
         def rtl(value):
             return get_display(arabic_reshaper.reshape(str(value)))
@@ -98,10 +95,11 @@ class ReceiptService:
         sale = dict(sale)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        font_path = next((p for p in (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/tahoma.ttf")) if p.exists()), None)
+        font_path = find_arabic_font()  # bundled Noto Sans Arabic first
         if font_path is None:
-            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
-        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+            raise RuntimeError("لم يتم العثور على خط عربي مضمّن أو في النظام.")
+        if "ReceiptArabic" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
         def rtl(value):
             return get_display(arabic_reshaper.reshape(str(value)))
         c = canvas.Canvas(str(target), pagesize=A5)

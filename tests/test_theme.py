@@ -31,6 +31,21 @@ def test_stylesheet_has_no_old_navy_theme_and_no_unresolved_tokens():
 
 
 def test_arabic_font_stack_has_offline_fallbacks():
-    assert FONT_FAMILIES[0] == "IBM Plex Sans Arabic"
+    # Bundled Noto Sans Arabic first (registered from assets/fonts at
+    # startup), then system Arabic fonts as offline fallbacks.
+    assert FONT_FAMILIES[0] == "Noto Sans Arabic"
     assert "Segoe UI" in FONT_FAMILIES
     assert "Tahoma" in FONT_FAMILIES
+
+
+def test_bundled_arabic_font_files_and_licence_ship_with_package():
+    from daftar_aqsat.services.pdf_text import find_arabic_font
+    from daftar_aqsat.ui.theme import bundled_font_files
+
+    names = {path.name for path in bundled_font_files()}
+    assert {"NotoSansArabic-Regular.ttf", "NotoSansArabic-Bold.ttf"} <= names
+    fonts_dir = bundled_font_files()[0].parent
+    licence = (fonts_dir / "OFL.txt").read_text(encoding="utf-8")
+    assert "SIL Open Font License" in licence
+    # PDF generation prefers the bundled font over system fonts.
+    assert find_arabic_font().name == "NotoSansArabic-Regular.ttf"

@@ -10,7 +10,13 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+# The bundled Noto Sans Arabic (OFL 1.1, ui/assets/fonts/) wins over
+# system fonts so PDFs render identically offline on any machine.
+_BUNDLED_FONT = (Path(__file__).resolve().parent.parent
+                 / "ui" / "assets" / "fonts"
+                 / "NotoSansArabic-Regular.ttf")
 _FONT_CANDIDATES = (
+    str(_BUNDLED_FONT),
     "C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/tahoma.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
@@ -29,7 +35,7 @@ def _rtl(value) -> str:
 def write_table_pdf(path, title, headers, rows) -> Path:
     font_path = find_arabic_font()
     if font_path is None:
-        raise RuntimeError("لم يتم العثور على خط عربي (Arial/Tahoma/DejaVu/Noto).")
+        raise RuntimeError("لم يتم العثور على خط عربي مضمّن أو في النظام (Noto/Arial/Tahoma).")
     if "DaftarArabic" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("DaftarArabic", str(font_path)))
     target = Path(path)

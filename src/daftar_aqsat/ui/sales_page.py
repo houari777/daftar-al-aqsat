@@ -10,8 +10,9 @@ from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.receipts import ReceiptService
 from daftar_aqsat.services.reversals import ReversalService
 from daftar_aqsat.core.labels import payment_method_label, status_label
-from daftar_aqsat.ui.components import SearchableComboBox, confirm_summary
+from daftar_aqsat.ui.components import confirm_summary
 from daftar_aqsat.ui.reversal_dialog import ask_reversal_reason
+from daftar_aqsat.ui.operations_dialogs import ExchangeDialog
 
 
 class SaleDialog(QDialog):
@@ -58,7 +59,8 @@ class SalesPage(QWidget):
         bar=QHBoxLayout(); add=QPushButton("＋ بيع جديد"); add.clicked.connect(self.new_sale); ret=QPushButton("إرجاع سلعة من البيع المحدد"); ret.clicked.connect(self.return_sale_item); receipt=QPushButton("طباعة وصل البيع"); receipt.clicked.connect(self.export_receipt); refresh=QPushButton("تحديث"); refresh.clicked.connect(self.refresh)
         rev=QPushButton('عكس البيع المحدد'); rev.clicked.connect(self.reverse_sale); rev.setVisible(can(actor,'reversals.create'))
         revret=QPushButton('عكس مرتجع'); revret.clicked.connect(self.reverse_return); revret.setVisible(can(actor,'reversals.create'))
-        bar.addWidget(add); bar.addWidget(ret); bar.addWidget(receipt); bar.addWidget(rev); bar.addWidget(revret); bar.addWidget(refresh); root.addLayout(bar)
+        exchange=QPushButton("استبدال منتج"); exchange.clicked.connect(self.exchange_product); exchange.setVisible(can(actor,'exchanges.create'))
+        bar.addWidget(add); bar.addWidget(ret); bar.addWidget(exchange); bar.addWidget(receipt); bar.addWidget(rev); bar.addWidget(revret); bar.addWidget(refresh); root.addLayout(bar)
         self.table=QTableWidget(0,6); self.table.setHorizontalHeaderLabels(["رقم البيع","التاريخ","الزبون","الإجمالي","المسترجع","الحالة"]); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); root.addWidget(self.table); self.refresh()
 
     def refresh(self):
@@ -82,6 +84,23 @@ class SalesPage(QWidget):
             sid=self.sales.create_sale(d.customer.currentData(),d.items(),d.method.currentData(),discount_approved=d.discount_approved.isChecked(),discount_reason=d.discount_reason.text())
             self.refresh(); QMessageBox.information(self,"تم البيع",f"تم تسجيل البيع رقم #{sid} وتحديث المخزون.")
         except (SalesValidationError,ValueError) as e:QMessageBox.warning(self,"تعذر البيع",str(e))
+
+    def exchange_product(self):
+        # Tie the exchange to the selected sale when there is one; the
+        # dialog also works standalone for a walk-in exchange.
+        sale_id=None; customer_id=None
+        row=self.table.currentRow()
+        if row>=0:
+            sale_id=self.table.item(row,0).data(Qt.ItemDataRole.UserRole)
+            sale=next((x for x in self.sales.list_sales() if x['id']==sale_id),None)
+            if sale is not None:
+                customer_id=sale.get('customer_id')
+                if sale.get('status')=='cancelled':
+                    QMessageBox.information(self,"بيع ملغي","لا استبدال على بيع ملغي/معكوس؛ حدد بيعًا آخر أو ألغِ التحديد.")
+                    return
+        dialog=ExchangeDialog(self.db,actor=self.actor,parent=self,customer_id=customer_id,sale_id=sale_id)
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def export_receipt(self):
         row=self.table.currentRow()

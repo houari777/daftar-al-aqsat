@@ -4,12 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "daftar-al-aqsat"
-version = "0.1.0"
+# Single source of truth for the release version: the Windows build
+# script reads it for the EXE version resource and passes it to the
+# Inno Setup installer (/DMyAppVersion).  Bump only here.
+version = "0.2.0"
 description = "Arabic RTL installment sales management for a single Windows computer"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]
+# Optional TWAIN support (pytwain).  WIA needs pywin32, which is a
+# Windows-only runtime dependency in requirements.txt.  Without either,
+# the app still imports already-scanned files.
+scanner = [
+    "pytwain>=2.0; sys_platform == 'win32'",
+]
 # Development, test and packaging tools only; mirrors requirements-dev.txt.
 dev = [
     "pytest>=8.0,<10",
@@ -24,7 +33,9 @@ dependencies = {file = ["requirements.txt"]}
 where = ["src"]
 
 [tool.setuptools.package-data]
-daftar_aqsat = ["database/*.sql", "ui/assets/icons/*.svg"]
+daftar_aqsat = ["database/*.sql", "ui/assets/*.ico", "ui/assets/*.png",
+               "ui/assets/icons/*.svg", "ui/assets/fonts/*.ttf",
+               "ui/assets/fonts/*.txt", "ui/assets/fonts/*.md"]
 
 [project.scripts]
 daftar-al-aqsat = "daftar_aqsat.main:main"

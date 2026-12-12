@@ -76,10 +76,12 @@ DARK_TOKENS = {
 SPACING = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 20, "xxl": 24, "xxxl": 32}
 RADII = {"card": 16, "control": 10, "nav": 12, "dialog": 20, "pill": 999}
 
-# Arabic-first stack.  A bundled IBM Plex Sans Arabic / Tajawal remains a
-# later step (needs a verified font file + licence note in the repo); until
-# then Windows' Segoe UI / Tahoma render Arabic well and work offline.
+# Arabic-first stack.  Noto Sans Arabic (Regular/SemiBold/Bold, SIL OFL
+# 1.1 -- see assets/fonts/OFL.txt) is bundled and registered at startup
+# by register_bundled_fonts(), so Arabic renders the same offline on
+# every Windows machine; system fonts remain as fallbacks.
 FONT_FAMILIES = [
+    "Noto Sans Arabic",
     "IBM Plex Sans Arabic",
     "Tajawal",
     "Segoe UI",
@@ -404,9 +406,41 @@ def build_stylesheet(tokens=None):
     return _QSS.substitute(values)
 
 
+_bundled_fonts_registered = False
+
+
+def bundled_font_files():
+    """Bundled Arabic font files shipped inside the package."""
+    from pathlib import Path
+
+    fonts_dir = Path(__file__).resolve().parent / "assets" / "fonts"
+    return sorted(fonts_dir.glob("*.ttf")) if fonts_dir.is_dir() else []
+
+
+def register_bundled_fonts():
+    """Register the bundled Noto Sans Arabic with Qt (idempotent).
+
+    Returns the family names Qt accepted; an empty list means the UI
+    falls back to system Arabic fonts (Segoe UI / Tahoma on Windows).
+    """
+    global _bundled_fonts_registered
+    from PySide6.QtGui import QFontDatabase
+
+    families = []
+    for font_file in bundled_font_files():
+        font_id = QFontDatabase.addApplicationFont(str(font_file))
+        if font_id >= 0:
+            families += QFontDatabase.applicationFontFamilies(font_id)
+    _bundled_fonts_registered = True
+    return families
+
+
 def preferred_font_family():
     """First available family from the Arabic-first stack (Qt required)."""
     from PySide6.QtGui import QFontDatabase
+
+    if not _bundled_fonts_registered:
+        register_bundled_fonts()
 
     available = set(QFontDatabase.families())
     for family in FONT_FAMILIES:
@@ -419,6 +453,8 @@ def apply_theme(target, dark=False):
     """Apply font + stylesheet to a QApplication or any QWidget."""
     from PySide6.QtGui import QFont
 
+    if not _bundled_fonts_registered:
+        register_bundled_fonts()
     font = QFont()
     # setFamilies keeps the fallback chain; Latin digits stay Latin in the
     # data itself, and Segoe UI/Tahoma render them tabularly in tables.

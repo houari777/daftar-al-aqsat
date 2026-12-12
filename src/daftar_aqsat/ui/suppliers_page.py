@@ -13,6 +13,7 @@ from daftar_aqsat.ui.components import confirm_summary
 from daftar_aqsat.ui.reversal_dialog import ask_reversal_reason
 from daftar_aqsat.services.purchases import SupplierService, PurchaseService, PurchaseValidationError
 from daftar_aqsat.services.products import ProductService
+from daftar_aqsat.ui.operations_dialogs import PurchaseReturnDialog
 
 
 class SupplierDialog(QDialog):
@@ -75,6 +76,7 @@ class SuppliersPage(QWidget):
     def __init__(self,database_path,actor=None,parent=None):
         super().__init__(parent); self.suppliers=SupplierService(database_path, actor=actor); self.purchases=PurchaseService(database_path, actor=actor); self.products=ProductService(database_path, actor=actor)
         self.actor = actor
+        self.database_path = database_path
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root=QVBoxLayout(self); title=QLabel("الموردون والمشتريات وديون الموردين"); title.setObjectName("pageTitle"); root.addWidget(title)
         bar=QHBoxLayout(); self.search=QLineEdit(); self.search.setPlaceholderText("بحث عن مورد..."); self.search.textChanged.connect(self.refresh)
@@ -82,7 +84,8 @@ class SuppliersPage(QWidget):
         purchase=QPushButton("فاتورة شراء جديدة"); purchase.clicked.connect(self.add_purchase)
         pay=QPushButton("تسديد دين المورد"); pay.clicked.connect(self.pay_supplier)
         rev=QPushButton('عكس تسديد'); rev.clicked.connect(self.reverse_payment); rev.setVisible(can(actor,'reversals.create'))
-        bar.addWidget(self.search,1); bar.addWidget(add); bar.addWidget(purchase); bar.addWidget(pay); bar.addWidget(rev); root.addLayout(bar)
+        pret=QPushButton('مرتجع شراء للمورد'); pret.clicked.connect(self.return_purchase); pret.setVisible(can(actor,'purchase_returns.create'))
+        bar.addWidget(self.search,1); bar.addWidget(add); bar.addWidget(purchase); bar.addWidget(pay); bar.addWidget(pret); bar.addWidget(rev); root.addLayout(bar)
         root.addWidget(QLabel("حسابات الموردين"))
         self.supplier_table=QTableWidget(0,4); self.supplier_table.setHorizontalHeaderLabels(["المورد","الهاتف","العنوان","الدين المتبقي"])
         self.supplier_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.supplier_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.supplier_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -145,6 +148,17 @@ class SuppliersPage(QWidget):
             ReversalService(self.purchases.database_path,actor=self.actor).reverse_supplier_payment(target["id"],reason)
             self.refresh(); QMessageBox.information(self,"تم العكس","عُكس التسديد بقيد مقابل وعاد الدين.")
         except Exception as exc:QMessageBox.warning(self,"تعذر العكس",str(exc))
+
+    def return_purchase(self):
+        row=self.invoice_table.currentRow()
+        if row<0:QMessageBox.information(self,"اختيار فاتورة","حدد فاتورة الشراء المراد إرجاع بنود منها أولاً."); return
+        purchase_id=self.invoice_table.item(row,0).data(Qt.ItemDataRole.UserRole)
+        try:
+            dialog=PurchaseReturnDialog(self.database_path,actor=self.actor,purchase_id=purchase_id,parent=self)
+        except Exception as exc:
+            QMessageBox.warning(self,"مرتجع الشراء",str(exc)); return
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def pay_supplier(self):
         row=self.invoice_table.currentRow()

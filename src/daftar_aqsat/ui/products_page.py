@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.products import ProductService, ProductValidationError
 from daftar_aqsat.ui.components import PaginationBar, confirm_summary
-from daftar_aqsat.ui.components import PaginationBar, confirm_summary
+from daftar_aqsat.ui.operations_dialogs import StockCountDialog
 
 
 class ProductDialog(QDialog):
@@ -66,6 +66,7 @@ class ProductsPage(QWidget):
     def __init__(self, database_path, actor=None, parent=None):
         super().__init__(parent)
         self.actor = actor
+        self.database_path = Path(database_path)
         self.service = ProductService(Path(database_path), actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root = QVBoxLayout(self)
@@ -85,13 +86,17 @@ class ProductsPage(QWidget):
         edit.clicked.connect(self.edit_product)
         movement = QPushButton("حركة مخزون")
         movement.clicked.connect(self.stock_movement)
+        stock_count = QPushButton("جرد المخزون")
+        stock_count.clicked.connect(self.stock_count)
         bar.addWidget(self.search, 1)
         bar.addWidget(self.low_stock)
         bar.addWidget(add)
         bar.addWidget(edit)
         bar.addWidget(movement)
+        bar.addWidget(stock_count)
         for _btn in (add, edit, movement):
             _btn.setVisible(can(actor, "products.manage"))
+        stock_count.setVisible(can(actor, "stock.count"))
         root.addLayout(bar)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -172,6 +177,12 @@ class ProductsPage(QWidget):
             self.refresh()
         except (ProductValidationError, ValueError, LookupError) as exc:
             QMessageBox.warning(self, "تعذر التعديل", str(exc))
+
+    def stock_count(self):
+        dialog = StockCountDialog(self.database_path, actor=self.actor,
+                                  parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def stock_movement(self):
         product_id = self.selected_id()
