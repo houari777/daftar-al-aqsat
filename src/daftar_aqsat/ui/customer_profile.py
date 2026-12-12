@@ -14,6 +14,7 @@ from daftar_aqsat.core.labels import document_type_label, status_label
 
 from daftar_aqsat.core.local_time import local_today
 from daftar_aqsat.services.documents import DocumentService, DocumentStorageError
+from daftar_aqsat.services.operations import OperationsService
 from daftar_aqsat.services.salaries import SalaryService, SalaryValidationError
 from daftar_aqsat.services.ocr import LocalOCR, OCRError
 from daftar_aqsat.services.settings import SettingsService
@@ -61,6 +62,9 @@ class CustomerProfileDialog(QDialog):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root = QVBoxLayout(self)
         root.addWidget(QLabel(f"{customer.full_name} — {customer.customer_code}"))
+        self.ops = OperationsService(database_path, actor=actor)
+        self.summary_label = QLabel(""); self.summary_label.setWordWrap(True); root.addWidget(self.summary_label)
+        ref_btn = QPushButton("إضافة شخص مرجعي"); ref_btn.clicked.connect(self.add_reference); root.addWidget(ref_btn)
         root.addWidget(QLabel("وثائق الزبون"))
         doc_bar = QHBoxLayout()
         self.doc_type = QComboBox()
@@ -132,6 +136,7 @@ class CustomerProfileDialog(QDialog):
         self.result.setWordWrap(True)
         root.addWidget(self.result)
         self.refresh_documents()
+        self.refresh_summary()
         self.refresh_salaries()
 
     def add_document(self):
@@ -280,9 +285,41 @@ class CustomerProfileDialog(QDialog):
                 f"الالتزامات الشهرية القائمة (تشمل أقساط العقود النشطة): {result.existing_commitments_da:,} دج\n"
                 f"القسط المقترح: {result.proposed_installment_da:,} دج\n"
                 f"القدرة المتبقية بعد القسط المقترح: {result.remaining_capacity_da:,} دج\n"
+                f"نسبة المديونية: {result.debt_ratio_percent:.1f}% | التقييم: {result.assessment_label_ar}\n"
                 + (f"تحذير: التجاوز {result.warning_da:,} دج."
                    if result.exceeds_one_third else "لا يوجد تجاوز للسقف الإرشادي.")
                 + "\nهذا تقييم مساعد وليس قرار قبول أو رفض."
             )
         except ValueError as exc:
             QMessageBox.warning(self, "لا يمكن التقييم", str(exc))
+
+
+    def refresh_summary(self):
+        try:
+            cls = self.ops.customer_classification(self.customer.id)
+            missing = self.ops.missing_documents(self.customer.id)
+            refs = self.ops.references(self.customer.id)
+            missing_text = "، ".join(m["label_ar"] for m in missing) if missing else "لا نقص"
+            self.summary_label.setText(
+                f"تصنيف السداد: {cls['label_ar']} | الرصيد: {cls['balance_da']:,} دج | "
+                f"المتأخر: {cls['overdue_da']:,} دج | وثائق ناقصة: {missing_text} | "
+                f"الأشخاص المرجعيون: {len(refs)}")
+        except Exception:
+            self.summary_label.setText("")
+
+    def add_reference(self):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "شخص مرجعي", "الاسم واللقب:")
+        if not ok or not name.strip():
+            return
+        relation, ok = QInputDialog.getText(self, "شخص مرجعي", "صلة القرابة:")
+        if not ok:
+            return
+        phone, ok = QInputDialog.getText(self, "شخص مرجعي", "رقم الهاتف:")
+        if not ok:
+            return
+        try:
+            self.ops.add_reference(self.customer.id, name, relation, phone)
+            self.refresh_summary()
+        except Exception as exc:
+            QMessageBox.warning(self, "شخص مرجعي", str(exc))

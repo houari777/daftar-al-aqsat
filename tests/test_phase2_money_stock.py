@@ -105,7 +105,7 @@ def test_migration_upgrades_legacy_database(tmp_path):
     initialize_database(db, SCHEMA)  # idempotent
 
     with connect(db) as check:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 5
         contract_cols = {r[1] for r in check.execute("PRAGMA table_info(contracts)")}
         sale_cols = {r[1] for r in check.execute("PRAGMA table_info(cash_sales)")}
         assert "down_payment_method" in contract_cols

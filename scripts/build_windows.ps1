@@ -67,6 +67,7 @@ if (Test-Path "build") { Remove-Item "build" -Recurse -Force }
 if (Test-Path "dist") { Remove-Item "dist" -Recurse -Force }
 
 pyinstaller --noconfirm --clean --windowed --onefile --name "DaftarAlAqsat" `
+    --icon "src/daftar_aqsat/ui/assets/app.ico" `
     --paths "src" `
     --add-data "src/daftar_aqsat/database/schema.sql;daftar_aqsat/database" `
     --add-data "src/daftar_aqsat/ui/assets;daftar_aqsat/ui/assets" `
@@ -75,4 +76,7 @@ pyinstaller --noconfirm --clean --windowed --onefile --name "DaftarAlAqsat" `
     run_app.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
-Write-Host "Build complete: dist\DaftarAlAqsat.exe (unsigned)"
+if (-not (Test-Path "dist\DaftarAlAqsat.exe")) { throw "EXE missing after PyInstaller" }
+$sizeMb = [math]::Round((Get-Item "dist\DaftarAlAqsat.exe").Length / 1MB, 1)
+Write-Host "Build complete: dist\DaftarAlAqsat.exe ($sizeMb MB, unsigned)"
+Write-Host "Optional installer: compile scripts\installer.iss with Inno Setup 6 (data stays in per-user app-data across upgrades)."

@@ -1,7 +1,7 @@
 """Local backup and restore tools."""
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox,QLineEdit,QFormLayout,QSpinBox,QInputDialog
+from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox,QLineEdit,QFormLayout,QSpinBox,QInputDialog,QComboBox
 from daftar_aqsat.database.connection import (
     backup_application, initialize_database, inspect_backup, restore_application)
 from daftar_aqsat.services.settings import SettingsService
@@ -23,6 +23,12 @@ class SettingsPage(QWidget):
         self.idle_lock=QSpinBox(); self.idle_lock.setRange(0,1440); self.idle_lock.setSuffix(" دقيقة")
         self.idle_lock.setValue(self.settings.idle_lock_minutes())
         form.addRow("القفل التلقائي عند الخمول (0 = تعطيل)",self.idle_lock)
+        self.shop_logo=QLineEdit(values.get("shop_logo_path","")); form.addRow("مسار شعار المحل",self.shop_logo)
+        self.invoice_footer=QLineEdit(values.get("invoice_footer","")); form.addRow("تذييل الفاتورة",self.invoice_footer)
+        self.receipt_paper=QComboBox(); self.receipt_paper.addItems(["A5","A4","80mm","58mm"]); self.receipt_paper.setCurrentText(values.get("receipt_paper","A5")); form.addRow("مقاس ورق الوصل",self.receipt_paper)
+        self.print_copies=QSpinBox(); self.print_copies.setRange(1,10); self.print_copies.setValue(int(values.get("print_copies","1") or 1)); form.addRow("نسخ الطباعة",self.print_copies)
+        self.backup_days=QSpinBox(); self.backup_days.setRange(0,365); self.backup_days.setValue(int(values.get("backup_reminder_days","7") or 7)); form.addRow("تذكير النسخ الاحتياطي (أيام)",self.backup_days)
+        self.warranty_days=QSpinBox(); self.warranty_days.setRange(0,365); self.warranty_days.setValue(int(values.get("warranty_alert_days","30") or 30)); form.addRow("تنبيه انتهاء الضمان قبل (أيام)",self.warranty_days)
         save=QPushButton("حفظ الإعدادات"); save.clicked.connect(self.save_settings); root.addLayout(form); root.addWidget(save)
         row=QHBoxLayout(); backup=QPushButton("إنشاء نسخة احتياطية"); backup.clicked.connect(self.create_backup)
         restore=QPushButton("استرجاع نسخة احتياطية"); restore.clicked.connect(self.restore_backup)
@@ -35,6 +41,8 @@ class SettingsPage(QWidget):
         self.shop_address.setText(values.get("shop_address",""))
         self.tesseract.setText(values.get("tesseract_cmd",""))
         self.idle_lock.setValue(self.settings.idle_lock_minutes())
+        self.shop_logo.setText(values.get("shop_logo_path","")); self.invoice_footer.setText(values.get("invoice_footer",""))
+        self.receipt_paper.setCurrentText(values.get("receipt_paper","A5"))
 
     def choose_tesseract(self):
         path,_=QFileDialog.getOpenFileName(self,"اختيار Tesseract","","Executable (*.exe)")
@@ -44,7 +52,11 @@ class SettingsPage(QWidget):
         try:
             self.settings.set_many({"shop_name":self.shop_name.text().strip(),"shop_phone":self.shop_phone.text().strip(),
             "shop_address":self.shop_address.text().strip(),"tesseract_cmd":self.tesseract.text().strip(),
-                "idle_lock_minutes":str(self.idle_lock.value())})
+                "idle_lock_minutes":str(self.idle_lock.value()),
+                "shop_logo_path":self.shop_logo.text().strip(),"invoice_footer":self.invoice_footer.text().strip(),
+                "receipt_paper":self.receipt_paper.currentText(),"print_copies":str(self.print_copies.value()),
+                "backup_reminder_days":str(self.backup_days.value()),"warranty_alert_days":str(self.warranty_days.value()),
+                "currency":"DZD"})
         except Exception as exc:
             QMessageBox.warning(self,"تعذر الحفظ",str(exc)); return
         QMessageBox.information(self,"تم الحفظ","تم حفظ إعدادات المحل محلياً.")

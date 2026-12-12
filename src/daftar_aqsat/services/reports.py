@@ -90,3 +90,114 @@ class ReportService:
                 expected_balance_da,actual_balance_da,difference_da,status
                 FROM cash_sessions ORDER BY id DESC""").fetchall()
         return self._write(path,"تقرير إغلاقات الصندوق",["رقم الجلسة","الفتح","الإغلاق","رصيد الافتتاح","النظري","الفعلي","الفرق","الحالة"],rows)
+
+    # -- filtered datasets + PDF/Excel (period/customer/product/employee)
+    def dataset(self, kind, start_date=None, end_date=None, customer_id=None,
+                product_id=None, employee_id=None):
+        require(self.actor, "reports.view")
+        start = start_date or "0000-01-01"
+        end = end_date or "9999-12-31"
+        queries = {
+            "sales": ("""SELECT s.sale_number,s.sale_date,cu.full_name,s.total_da,s.status
+                         FROM cash_sales s JOIN customers cu ON cu.id=s.customer_id
+                         WHERE date(s.sale_date) BETWEEN ? AND ?
+                           AND (? IS NULL OR s.customer_id=?)
+                           AND (? IS NULL OR EXISTS(SELECT 1 FROM cash_sale_items i
+                                WHERE i.sale_id=s.id AND i.product_id=?))
+                         ORDER BY s.sale_date DESC""",
+                      ["رقم البيع", "التاريخ", "الزبون", "الإجمالي", "الحالة"]),
+            "collections": ("""SELECT p.receipt_number,p.payment_date,cu.full_name,
+                                c.contract_number,p.amount_da,p.payment_method
+                               FROM payments p JOIN customers cu ON cu.id=p.customer_id
+                               LEFT JOIN contracts c ON c.id=p.contract_id
+                               WHERE date(p.payment_date) BETWEEN ? AND ?
+                                 AND (? IS NULL OR p.customer_id=?)
+                               ORDER BY p.payment_date DESC""",
+                            ["الوصل", "التاريخ", "الزبون", "العقد", "المبلغ", "الطريقة"]),
+            "overdue": ("""SELECT c.contract_number,cu.full_name,i.installment_no,i.due_date,
+                            i.amount_due_da-COALESCE((SELECT SUM(p.amount_da) FROM payments p
+                              WHERE p.installment_id=i.id),0) balance
+                           FROM installments i JOIN contracts c ON c.id=i.contract_id
+                           JOIN customers cu ON cu.id=c.customer_id
+                           WHERE c.status='active' AND i.status NOT IN ('paid','waived')
+                             AND i.due_date<? AND i.due_date BETWEEN ? AND ?
+                             AND (? IS NULL OR c.customer_id=?)
+                           ORDER BY i.due_date""",
+                        ["العقد", "الزبون", "القسط", "الاستحقاق", "المتبقي"]),
+            "customer_debts": ("""SELECT cu.customer_code,cu.full_name,
+                                   COALESCE(SUM(c.total_price_da),0) total,
+                                   COALESCE((SELECT SUM(p.amount_da) FROM payments p
+                                             WHERE p.customer_id=cu.id),0) paid
+                                  FROM customers cu LEFT JOIN contracts c
+                                    ON c.customer_id=cu.id AND c.status<>'cancelled'
+                                  WHERE (? IS NULL OR cu.id=?)
+                                  GROUP BY cu.id ORDER BY cu.full_name""",
+                               ["الرمز", "الزبون", "إجمالي العقود", "المدفوع"]),
+            "expenses": ("""SELECT expense_date,category,description,amount_da FROM expenses
+                            WHERE date(expense_date) BETWEEN ? AND ? ORDER BY expense_date DESC""",
+                         ["التاريخ", "الفئة", "الوصف", "المبلغ"]),
+            "stock": ("""SELECT sku,name,category,quantity_on_hand,reorder_level,
+                          purchase_price_da,cash_price_da FROM products
+                         WHERE active=1 AND (? IS NULL OR id=?) ORDER BY name""",
+                      ["SKU", "المنتج", "الفئة", "الكمية", "حد التنبيه", "الشراء", "النقدي"]),
+            "best_sellers": ("""SELECT p.name,
+                                 COALESCE(SUM(ci.quantity),0)+COALESCE(SUM(si.quantity),0) qty
+                                FROM products p
+                                LEFT JOIN contract_items ci ON ci.product_id=p.id
+                                LEFT JOIN cash_sale_items si ON si.product_id=p.id
+                                WHERE (? IS NULL OR p.id=?) GROUP BY p.id ORDER BY qty DESC""",
+                             ["المنتج", "الكمية المباعة"]),
+            "employee_activity": ("""SELECT COALESCE(u.username,'غير محدد'),a.action,
+                                      a.entity_type,COUNT(*) FROM audit_log a
+                                     LEFT JOIN users u ON u.id=a.user_id
+                                     WHERE date(a.created_at) BETWEEN ? AND ?
+                                       AND (? IS NULL OR a.user_id=?)
+                                     GROUP BY u.username,a.action,a.entity_type
+                                     ORDER BY COUNT(*) DESC""",
+                                  ["الموظف", "العملية", "الكيان", "العدد"]),
+            "maintenance": ("""SELECT m.order_number,m.received_at,cu.full_name,m.status,
+                                m.labor_cost_da,m.parts_cost_da,m.charged_da
+                               FROM maintenance_orders m JOIN customers cu ON cu.id=m.customer_id
+                               WHERE date(m.received_at) BETWEEN ? AND ?
+                                 AND (? IS NULL OR m.customer_id=?)
+                                 AND (? IS NULL OR m.product_id=?)
+                               ORDER BY m.received_at DESC""",
+                            ["الطلب", "الاستلام", "الزبون", "الحالة", "اليد العاملة", "القطع", "المحصل"]),
+        }
+        if kind not in queries:
+            raise ValueError(f"نوع تقرير غير معروف: {kind}")
+        sql, headers = queries[kind]
+        params = {
+            "sales": (start, end, customer_id, customer_id, product_id, product_id),
+            "collections": (start, end, customer_id, customer_id),
+            "overdue": (local_today().isoformat(), start, end, customer_id, customer_id),
+            "customer_debts": (customer_id, customer_id),
+            "expenses": (start, end),
+            "stock": (product_id, product_id),
+            "best_sellers": (product_id, product_id),
+            "employee_activity": (start, end, employee_id, employee_id),
+            "maintenance": (start, end, customer_id, customer_id, product_id, product_id),
+        }[kind]
+        with connect(self.database_path) as db:
+            rows = [tuple(r) for r in db.execute(sql, params)]
+        if kind == "customer_debts":
+            rows = [(r[0], r[1], r[2], r[3], r[2] - r[3]) for r in rows]
+            headers = headers + ["الرصيد"]
+        return headers, rows
+
+    def export_filtered_excel(self, path, kind, **filters):
+        require(self.actor, "reports.export")
+        headers, rows = self.dataset(kind, **filters)
+        return self._write(path, f"تقرير {kind}", headers, rows)
+
+    def export_filtered_pdf(self, path, kind, **filters):
+        require(self.actor, "reports.export")
+        headers, rows = self.dataset(kind, **filters)
+        from daftar_aqsat.services.pdf_text import write_table_pdf
+        target = write_table_pdf(path, f"تقرير {kind}", headers, rows)
+        from daftar_aqsat.services.audit import record_audit
+        with connect(self.database_path) as db:
+            record_audit(db, self.actor, "report_exported", "report", None,
+                         f"تصدير PDF تقرير {kind}: {target.name}")
+            db.commit()
+        return target

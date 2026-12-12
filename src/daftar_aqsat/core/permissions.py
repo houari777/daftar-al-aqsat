@@ -46,6 +46,19 @@ PERMISSIONS = {
     "reports.export", "finance.export", "settings.manage",
     "backup.create", "backup.restore", "users.manage", "audit.view",
     "reversals.create", "receipts.export",
+    # Granular prompt-gap permissions (view/create/update/delete/print/export).
+    "customers.print", "customers.export", "documents.view",
+    "documents.print", "products.create", "products.update",
+    "products.delete", "products.print", "stock.count",
+    "contracts.update", "contracts.delete", "contracts.print",
+    "payments.print", "suppliers.create", "suppliers.update",
+    "suppliers.delete", "suppliers.print", "purchases.view",
+    "purchases.create", "purchases.update", "purchases.delete",
+    "purchase_returns.create", "sales.view", "sales.update",
+    "sales.delete", "sales.print", "exchanges.create",
+    "warranties.create", "warranties.update", "warranties.delete",
+    "maintenance.view", "maintenance.create", "maintenance.update",
+    "maintenance.delete", "maintenance.print", "reports.print",
 }
 
 _MANAGER = {
@@ -57,16 +70,33 @@ _MANAGER = {
     "sales.create", "sales.return", "sales.discount_approve",
     "warranties.view", "warranties.manage", "reports.view",
     "reversals.create", "receipts.export",
+    # Granular prompt-gap permissions (view/create/update/delete/print/export).
+    "customers.print", "customers.export", "documents.view",
+    "documents.print", "products.create", "products.update",
+    "products.delete", "products.print", "stock.count",
+    "contracts.update", "contracts.delete", "contracts.print",
+    "payments.print", "suppliers.create", "suppliers.update",
+    "suppliers.delete", "suppliers.print", "purchases.view",
+    "purchases.create", "purchases.update", "purchases.delete",
+    "purchase_returns.create", "sales.view", "sales.update",
+    "sales.delete", "sales.print", "exchanges.create",
+    "warranties.create", "warranties.update", "warranties.delete",
+    "maintenance.view", "maintenance.create", "maintenance.update",
+    "maintenance.delete", "maintenance.print", "reports.print",
 }
 _CASHIER = {
     "dashboard.view", "customers.view", "customers.create", "products.view",
     "contracts.view", "payments.view", "payments.collect", "cashbox.view",
     "cashbox.operate", "expenses.create", "sales.create", "sales.return",
-    "warranties.view", "receipts.export",
+    "warranties.view", "receipts.export", "customers.print",
+    "contracts.print", "payments.print", "sales.view", "sales.print",
+    "exchanges.create", "maintenance.view", "maintenance.create",
+    "maintenance.print",
 }
 _VIEWER = {
-    "dashboard.view", "products.view", "contracts.view", "payments.view",
-    "warranties.view", "reports.view",
+    "dashboard.view", "customers.view", "products.view", "contracts.view",
+    "payments.view", "suppliers.view", "purchases.view", "sales.view",
+    "warranties.view", "maintenance.view", "reports.view",
 }
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {

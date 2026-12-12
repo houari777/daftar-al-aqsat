@@ -65,7 +65,7 @@ def test_encrypted_backup_roundtrip_and_safety_snapshot(tmp_path):
 
     info = inspect_backup(archive)
     assert info.encrypted and info.format_version == 1
-    assert info.schema_version == 4
+    assert info.schema_version == 5
     raw = archive.read_bytes()
     assert not raw.startswith(b"PK")
     assert b"private identity scan" not in raw
@@ -284,10 +284,10 @@ def test_migration_from_v3_backfills_identity_and_fingerprints(tmp_path):
     initialize_database(db, SCHEMA)  # idempotent
 
     with connect(db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         metadata = dict(conn.execute(
             "SELECT metadata_key, metadata_value FROM app_metadata"))
-        assert metadata == {"app_id": "daftar-al-aqsat", "schema_version": "4"}
+        assert metadata == {"app_id": "daftar-al-aqsat", "schema_version": "5"}
         row = conn.execute(
             "SELECT sha256_digest, size_bytes FROM customer_documents "
             "WHERE id=?", (stored.id,)).fetchone()

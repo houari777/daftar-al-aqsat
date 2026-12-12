@@ -13,6 +13,20 @@ from daftar_aqsat.services.audit import record_audit
 
 DEFAULT_IDLE_LOCK_MINUTES = 15
 
+ALLOWED_SETTINGS = {
+    "shop_name", "shop_phone", "shop_address", "shop_logo_path",
+    "currency", "date_format", "invoice_footer", "receipt_paper",
+    "print_copies", "backup_reminder_days", "overdue_alert_days",
+    "low_stock_alerts", "warranty_alert_days", "tesseract_cmd",
+    "idle_lock_minutes",
+}
+DEFAULT_SETTINGS = {
+    "currency": "DZD", "date_format": "YYYY-MM-DD",
+    "receipt_paper": "A5", "print_copies": "1",
+    "backup_reminder_days": "7", "overdue_alert_days": "1",
+    "low_stock_alerts": "1", "warranty_alert_days": "30",
+}
+
 
 class SettingsService:
     def __init__(self, database_path, actor: Actor | None = None):
@@ -28,8 +42,9 @@ class SettingsService:
 
     def all(self):
         with connect(self.database_path) as db:
-            return {x["setting_key"]: x["setting_value"] for x in db.execute(
+            stored = {x["setting_key"]: x["setting_value"] for x in db.execute(
                 "SELECT setting_key,setting_value FROM app_settings")}
+        return {**DEFAULT_SETTINGS, **stored}
 
     def idle_lock_minutes(self) -> int:
         try:
@@ -44,6 +59,23 @@ class SettingsService:
         cleaned = {}
         for key, value in values.items():
             key = str(key)
+            if key not in ALLOWED_SETTINGS:
+                raise ValueError(f"إعداد غير معروف: {key}")
+            if key in {"print_copies", "backup_reminder_days",
+                       "overdue_alert_days", "warranty_alert_days"}:
+                try:
+                    number = int(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"قيمة {key} يجب أن تكون عددًا صحيحًا.") from exc
+                if number < 0 or number > 3650:
+                    raise ValueError(f"قيمة {key} خارج النطاق المسموح.")
+                value = str(number)
+            if key == "receipt_paper" and str(value) not in {"A4", "A5", "80mm", "58mm"}:
+                raise ValueError("مقاس ورق الوصل يجب أن يكون A4 أو A5 أو 80mm أو 58mm.")
+            if key == "currency" and str(value).strip().upper() != "DZD":
+                raise ValueError("عملة التطبيق هي الدينار الجزائري DZD.")
+            if key == "low_stock_alerts":
+                value = "1" if str(value) in {"1", "true", "True"} else "0"
             if key == "idle_lock_minutes":
                 try:
                     minutes = int(value)

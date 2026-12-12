@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
-    QMessageBox, QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView,
+    QMessageBox, QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
 )
 
 from daftar_aqsat.core.permissions import can
@@ -96,6 +96,21 @@ class ReportsPage(QWidget):
             btn.clicked.connect(lambda checked=False, f=fn, n=label: self.export(f, n))
             btn.setVisible(can(actor, "reports.export"))
             root.addWidget(btn)
+        filtered_title = QLabel("تقارير مفلترة بالفترة (PDF / Excel)")
+        filtered_title.setObjectName("sectionTitle"); root.addWidget(filtered_title)
+        row = QHBoxLayout(); self.report_kind = QComboBox()
+        for label, kind in [("المبيعات","sales"),("التحصيلات","collections"),
+                            ("المتأخرات","overdue"),("ديون الزبائن","customer_debts"),
+                            ("المصاريف","expenses"),("المخزون","stock"),
+                            ("الأكثر مبيعًا","best_sellers"),("نشاط الموظفين","employee_activity"),
+                            ("الصيانة","maintenance")]:
+            self.report_kind.addItem(label, kind)
+        row.addWidget(self.report_kind, 1)
+        for label, pdf in [("تصدير Excel مفلتر", False), ("تصدير PDF مفلتر", True)]:
+            btn = QPushButton(label); btn.setVisible(can(actor, "reports.export"))
+            btn.clicked.connect(lambda checked=False, p=pdf: self.export_filtered(p))
+            row.addWidget(btn)
+        root.addLayout(row)
         root.addStretch(1)
 
     def _period_values(self):
@@ -160,5 +175,22 @@ class ReportsPage(QWidget):
             QMessageBox.information(
                 self, "تم التصدير", f"تم حفظ التقرير:\n{result}"
             )
+        except Exception as exc:
+            QMessageBox.critical(self, "فشل التصدير", str(exc))
+
+
+    def export_filtered(self, pdf):
+        start, end = self._period_values()
+        kind = self.report_kind.currentData()
+        ext = "pdf" if pdf else "xlsx"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "حفظ التقرير المفلتر", f"تقرير_{kind}.{ext}",
+            "PDF (*.pdf)" if pdf else "Excel (*.xlsx)")
+        if not path:
+            return
+        try:
+            fn = self.service.export_filtered_pdf if pdf else self.service.export_filtered_excel
+            result = fn(path, kind, start_date=start, end_date=end)
+            QMessageBox.information(self, "تم التصدير", f"تم حفظ التقرير:\n{result}")
         except Exception as exc:
             QMessageBox.critical(self, "فشل التصدير", str(exc))

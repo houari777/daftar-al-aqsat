@@ -23,7 +23,7 @@ from daftar_aqsat.database.encrypted_backup import (
     encrypt_stream, inspect_stream,
 )
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Document-number sequences: name -> (table, number column).  Seeded during
 # migration from the largest numeric suffix already issued so an upgraded
@@ -34,6 +34,9 @@ _DOCUMENT_SEQUENCES = {
     "cash_sale": ("cash_sales", "sale_number"),
     "cash_sale_receipt": ("cash_sale_payments", "receipt_number"),
     "supplier_payment_receipt": ("supplier_payments", "receipt_number"),
+    "exchange_receipt": ("product_exchanges", "receipt_number"),
+    "purchase_return_receipt": ("purchase_returns", "receipt_number"),
+    "maintenance_order": ("maintenance_orders", "order_number"),
 }
 
 
@@ -114,7 +117,11 @@ def _seed_document_sequences(db: sqlite3.Connection) -> None:
              next_value INTEGER NOT NULL CHECK(next_value > 0)
            )"""
     )
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
     for name, (table, column) in _DOCUMENT_SEQUENCES.items():
+        if table not in tables:
+            continue
         highest = 0
         for (value,) in db.execute(f"SELECT {column} FROM {table}"):
             match = re.search(r"-(\d+)$", str(value or ""))
@@ -473,10 +480,22 @@ def _repair_invariants(db: sqlite3.Connection) -> bool:
     return rebuilt
 
 
+def _migrate_v5(db: sqlite3.Connection) -> None:
+    """Prompt-gap completion: additive columns; tables come from schema.sql."""
+    _add_column_if_missing(db, "customers", "employer", "TEXT")
+    _add_column_if_missing(
+        db, "customers", "monthly_income_da",
+        "INTEGER CHECK(monthly_income_da IS NULL OR monthly_income_da >= 0)")
+    _add_column_if_missing(db, "products", "image_path", "TEXT")
+    _add_column_if_missing(
+        db, "products", "supplier_id", "INTEGER REFERENCES suppliers(id)")
+
+
 # Sequential migration steps: (target schema version, step).  Each step is
 # additive and idempotent; initialize_database runs every step newer than
 # the database's recorded user_version, in order.
-_MIGRATION_STEPS = ((2, _migrate_v2), (3, _migrate_v3), (4, _migrate_v4))
+_MIGRATION_STEPS = ((2, _migrate_v2), (3, _migrate_v3), (4, _migrate_v4),
+                    (5, _migrate_v5))
 
 
 def _migrate(db: sqlite3.Connection,
@@ -610,7 +629,10 @@ _KNOWN_TABLES = {
     "app_settings", "app_metadata", "supplier_payments", "cash_sales",
     "cash_sale_items", "cash_sale_payments", "cash_sale_returns",
     "cash_sale_return_items", "document_sequences", "financial_reversals",
-    "audit_context",
+    "audit_context", "customer_references", "product_categories",
+    "product_serials", "stock_counts", "stock_count_items",
+    "contract_reschedules", "product_exchanges", "purchase_returns",
+    "purchase_return_items", "maintenance_orders", "maintenance_parts",
 }
 # Core tables/columns every supported historical database must already have;
 # newer tables/columns arrive through the sequential migrations.
@@ -628,7 +650,10 @@ _CORE_COLUMNS = {
     "app_settings": {"setting_key", "setting_value"},
 }
 _KNOWN_SETTINGS = {
-    "shop_name", "shop_phone", "shop_address", "tesseract_cmd",
+    "shop_name", "shop_phone", "shop_address", "shop_logo_path",
+    "currency", "date_format", "invoice_footer", "receipt_paper",
+    "print_copies", "backup_reminder_days", "overdue_alert_days",
+    "low_stock_alerts", "warranty_alert_days", "tesseract_cmd",
     "idle_lock_minutes",
 }
 _KNOWN_INDEXES = {
@@ -638,7 +663,10 @@ _KNOWN_INDEXES = {
     "idx_stock_product_date", "idx_supplier_payments_supplier",
     "idx_purchases_supplier_date", "idx_cash_sales_date",
     "idx_cash_sale_payments_session", "idx_financial_reversals_entity",
-    "idx_cash_sessions_single_open",
+    "idx_cash_sessions_single_open", "idx_customer_references_customer",
+    "idx_product_serials_product", "idx_contract_reschedules_contract",
+    "idx_product_exchanges_customer", "idx_purchase_returns_supplier",
+    "idx_maintenance_orders_status", "idx_maintenance_orders_customer",
 }
 
 

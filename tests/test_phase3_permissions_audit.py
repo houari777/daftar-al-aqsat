@@ -399,7 +399,7 @@ def test_migration_upgrades_phase2_database(tmp_path):
     initialize_database(db, SCHEMA)  # idempotent
 
     with connect(db) as check:
-        assert check.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 5
         user_cols = {r[1] for r in check.execute("PRAGMA table_info(users)")}
         assert {"failed_login_count", "locked_until"} <= user_cols
         assert check.execute(
