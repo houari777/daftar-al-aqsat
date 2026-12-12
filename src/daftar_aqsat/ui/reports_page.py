@@ -5,18 +5,20 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
-    QMessageBox, QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView,
+    QMessageBox, QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
 )
 
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.reports import ReportService
 from daftar_aqsat.services.finance import FinanceService
+from daftar_aqsat.database.connection import connect
 
 
 class ReportsPage(QWidget):
-    def __init__(self, database_path, parent=None):
-        super().__init__(parent)
-        self.service = ReportService(database_path)
-        self.finance = FinanceService(database_path)
+    def __init__(self, database_path, actor=None, parent=None):
+        super().__init__(parent); self.actor=actor; self.database_path=database_path
+        self.service = ReportService(database_path, actor=actor)
+        self.finance = FinanceService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
         root = QVBoxLayout(self)
@@ -54,6 +56,7 @@ class ReportsPage(QWidget):
         date_row.addWidget(refresh)
         export_finance = QPushButton("تصدير الدفتر المالي Excel")
         export_finance.clicked.connect(self.export_finance)
+        export_finance.setVisible(can(actor, "finance.export"))
         date_row.addWidget(export_finance)
         root.addLayout(date_row)
 
@@ -92,8 +95,59 @@ class ReportsPage(QWidget):
         ]:
             btn = QPushButton(label)
             btn.clicked.connect(lambda checked=False, f=fn, n=label: self.export(f, n))
+            btn.setVisible(can(actor, "reports.export"))
             root.addWidget(btn)
+        filtered_title = QLabel("تقارير مفلترة بالفترة (PDF / Excel)")
+        filtered_title.setObjectName("sectionTitle"); root.addWidget(filtered_title)
+        row = QHBoxLayout(); self.report_kind = QComboBox()
+        for label, kind in [("المبيعات","sales"),("التحصيلات","collections"),
+                            ("المتأخرات","overdue"),("ديون الزبائن","customer_debts"),
+                            ("المصاريف","expenses"),("المخزون","stock"),
+                            ("الأكثر مبيعًا","best_sellers"),("نشاط الموظفين","employee_activity"),
+                            ("الصيانة","maintenance")]:
+            self.report_kind.addItem(label, kind)
+        row.addWidget(self.report_kind, 1)
+        for label, pdf in [("تصدير Excel مفلتر", False), ("تصدير PDF مفلتر", True)]:
+            btn = QPushButton(label); btn.setVisible(can(actor, "reports.export"))
+            btn.clicked.connect(lambda checked=False, p=pdf: self.export_filtered(p))
+            row.addWidget(btn)
+        root.addLayout(row)
+        filter_row = QHBoxLayout()
+        self.customer_filter = QComboBox(); self.product_filter = QComboBox()
+        self.employee_filter = QComboBox()
+        for combo, label in [(self.customer_filter, "كل الزبائن"),
+                             (self.product_filter, "كل المنتجات"),
+                             (self.employee_filter, "كل الموظفين")]:
+            combo.addItem(label, None); filter_row.addWidget(combo, 1)
+        root.addLayout(filter_row)
+        self._load_filters()
         root.addStretch(1)
+
+    def _load_filters(self):
+        try:
+            with connect(self.database_path) as db:
+                for row in db.execute("SELECT id, full_name FROM customers ORDER BY full_name"):
+                    self.customer_filter.addItem(row["full_name"], row["id"])
+                for row in db.execute("SELECT id, name FROM products ORDER BY name"):
+                    self.product_filter.addItem(row["name"], row["id"])
+                for row in db.execute("SELECT id, username FROM users ORDER BY username"):
+                    self.employee_filter.addItem(row["username"], row["id"])
+        except Exception:
+            pass  # filters stay optional; export still validates in service
+
+    def refresh(self):
+        self.refresh_finance()
+        current = [c.currentData() for c in
+                   (self.customer_filter, self.product_filter, self.employee_filter)]
+        for combo in (self.customer_filter, self.product_filter, self.employee_filter):
+            while combo.count() > 1:
+                combo.removeItem(1)
+        self._load_filters()
+        for combo, value in zip(
+                (self.customer_filter, self.product_filter, self.employee_filter), current):
+            index = combo.findData(value)
+            if index >= 0:
+                combo.setCurrentIndex(index)
 
     def _period_values(self):
         return (
@@ -157,5 +211,25 @@ class ReportsPage(QWidget):
             QMessageBox.information(
                 self, "تم التصدير", f"تم حفظ التقرير:\n{result}"
             )
+        except Exception as exc:
+            QMessageBox.critical(self, "فشل التصدير", str(exc))
+
+
+    def export_filtered(self, pdf):
+        start, end = self._period_values()
+        kind = self.report_kind.currentData()
+        ext = "pdf" if pdf else "xlsx"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "حفظ التقرير المفلتر", f"تقرير_{kind}.{ext}",
+            "PDF (*.pdf)" if pdf else "Excel (*.xlsx)")
+        if not path:
+            return
+        try:
+            fn = self.service.export_filtered_pdf if pdf else self.service.export_filtered_excel
+            result = fn(path, kind, start_date=start, end_date=end,
+                        customer_id=self.customer_filter.currentData(),
+                        product_id=self.product_filter.currentData(),
+                        employee_id=self.employee_filter.currentData())
+            QMessageBox.information(self, "تم التصدير", f"تم حفظ التقرير:\n{result}")
         except Exception as exc:
             QMessageBox.critical(self, "فشل التصدير", str(exc))

@@ -13,8 +13,21 @@ def test_core_ui_modules_import():
     from daftar_aqsat.ui.dashboard_page import DashboardPage
     from daftar_aqsat.ui.payments_page import PaymentsPage
     from daftar_aqsat.ui.sales_page import SalesPage
+    from daftar_aqsat.ui.operations_dialogs import (
+        ExchangeDialog, MaintenanceCreateDialog, MaintenancePartDialog,
+        MaintenanceUpdateDialog, PrepayDialog, PurchaseReturnDialog,
+        RescheduleDialog, StockCountDialog,
+    )
+    from daftar_aqsat.ui.dashboard_page import CollectionChart, InstallmentDonut
+    from daftar_aqsat.ui.theme import apply_theme, build_stylesheet
+    from daftar_aqsat.ui.components import KpiCard, PageHeader, StatusBadge
     from daftar_aqsat.main import MainWindow, AccountDialog
 
     assert all((CustomersPage, CustomerProfileDialog, ProductsPage, ContractsPage,
                 CashboxPage, SuppliersPage, SettingsPage, ReportsPage, WarrantiesPage,
-                UsersPage, DashboardPage, PaymentsPage, SalesPage, MainWindow, AccountDialog))
+                UsersPage, DashboardPage, PaymentsPage, SalesPage, MainWindow, AccountDialog,
+                ExchangeDialog, MaintenanceCreateDialog, MaintenancePartDialog,
+                MaintenanceUpdateDialog, PrepayDialog, PurchaseReturnDialog,
+                RescheduleDialog, StockCountDialog, CollectionChart,
+                InstallmentDonut,
+                apply_theme, build_stylesheet, KpiCard, PageHeader, StatusBadge))

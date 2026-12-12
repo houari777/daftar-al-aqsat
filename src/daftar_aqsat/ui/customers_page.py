@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
 
 from pathlib import Path
 from daftar_aqsat.ui.customer_profile import CustomerProfileDialog
+from daftar_aqsat.ui.components import PaginationBar
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.customers import (
     CustomerService, CustomerValidationError, DuplicateNationalIdError,
 )
@@ -57,11 +59,12 @@ class CustomerDialog(QDialog):
 
 
 class CustomersPage(QWidget):
-    def __init__(self, database_path, parent=None):
+    def __init__(self, database_path, actor=None, parent=None):
         super().__init__(parent)
+        self.actor = actor
         self.database_path = Path(database_path)
         self.data_directory = self.database_path.parent
-        self.service = CustomerService(database_path)
+        self.service = CustomerService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         layout = QVBoxLayout(self)
         heading = QLabel("إدارة الزبائن")
@@ -72,7 +75,8 @@ class CustomersPage(QWidget):
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("بحث عن زبون...")
-        self.search_input.textChanged.connect(self.refresh)
+        self._page = 1
+        self.search_input.textChanged.connect(self._search_changed)
         add_button = QPushButton("＋ زبون جديد")
         add_button.clicked.connect(self.add_customer)
         edit_button = QPushButton("تعديل")
@@ -86,6 +90,9 @@ class CustomersPage(QWidget):
         toolbar.addWidget(edit_button)
         toolbar.addWidget(delete_button)
         toolbar.addWidget(profile_button)
+        edit_button.setVisible(can(actor, "customers.update"))
+        delete_button.setVisible(can(actor, "customers.delete"))
+        profile_button.setVisible(can(actor, "documents.manage"))
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, 6)
@@ -100,24 +107,39 @@ class CustomersPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.doubleClicked.connect(self.edit_selected)
         layout.addWidget(self.table, 1)
+        self.pagination = PaginationBar()
+        self.pagination.page_changed.connect(self._page_changed)
+        layout.addWidget(self.pagination)
         self.status_label = QLabel()
         layout.addWidget(self.status_label)
         self.refresh()
 
+    def _search_changed(self, *_):
+        self._page = 1
+        self.refresh()
+
+    def _page_changed(self, page):
+        self._page = page
+        self.refresh()
+
     def refresh(self, *_):
         try:
-            customers = self.service.list(self.search_input.text())
+            result = self.service.list_page(self.search_input.text(), self._page)
+            self._page = result.page
+            customers = result.items
+            self.pagination.set_page(result)
             self.table.setRowCount(len(customers))
             for row_index, customer in enumerate(customers):
                 values = (
-                    customer.customer_code, customer.full_name, customer.national_id or "—",
+                    customer.customer_code, customer.full_name,
+                    (customer.national_id or "—") if can(self.actor, "documents.manage") else "•••",
                     customer.phone or "—", customer.address or "—", customer.employment or "—",
                 )
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     item.setData(Qt.ItemDataRole.UserRole, customer.id)
                     self.table.setItem(row_index, column, item)
-            self.status_label.setText(f"عدد النتائج: {len(customers)}")
+            self.status_label.setText(f"إجمالي النتائج: {result.total:,}")
         except Exception as exc:
             QMessageBox.critical(self, "خطأ", f"تعذر تحميل قائمة الزبائن.\n{exc}")
 
@@ -180,6 +202,7 @@ class CustomersPage(QWidget):
             return
         customer = self.service.get(customer_id)
         dialog = CustomerProfileDialog(
-            customer, self.database_path, self.data_directory, self
+            customer, self.database_path, self.data_directory,
+            actor=self.actor, parent=self
         )
         dialog.exec()

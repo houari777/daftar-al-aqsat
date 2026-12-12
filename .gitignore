@@ -18,6 +18,10 @@ data/
 backups/
 documents/
 scans/
+*.zip
+*.daftar-backup
+*.xlsx
+*.pdf
 
 # IDE / OS
 .vscode/

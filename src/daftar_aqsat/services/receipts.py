@@ -7,15 +7,19 @@ from reportlab.pdfgen import canvas
 import arabic_reshaper
 from bidi.algorithm import get_display
 
+from daftar_aqsat.core.permissions import Actor, require
 from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.pdf_text import find_arabic_font
 from daftar_aqsat.services.settings import SettingsService
 
 
 class ReceiptService:
-    def __init__(self, database_path: str | Path):
+    def __init__(self, database_path: str | Path, actor=None):
+        self.actor = actor
         self.database_path = Path(database_path)
 
     def get_payment(self, payment_id: int) -> dict:
+        require(self.actor, "receipts.export")
         with connect(self.database_path) as db:
             row = db.execute(
                 """SELECT p.*, cu.full_name, cu.phone, c.contract_number,
@@ -30,18 +34,15 @@ class ReceiptService:
         return dict(row)
 
     def export_pdf(self, payment_id: int, output_path: str | Path) -> Path:
+        require(self.actor, "receipts.export")
         payment = self.get_payment(payment_id)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        font_candidates = [
-            Path("C:/Windows/Fonts/arial.ttf"),
-            Path("C:/Windows/Fonts/tahoma.ttf"),
-            Path("C:/Windows/Fonts/seguiemj.ttf"),
-        ]
-        font_path = next((candidate for candidate in font_candidates if candidate.exists()), None)
+        font_path = find_arabic_font()  # bundled Noto Sans Arabic first
         if font_path is None:
-            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
-        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+            raise RuntimeError("لم يتم العثور على خط عربي مضمّن أو في النظام.")
+        if "ReceiptArabic" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
         font_name = "ReceiptArabic"
         def rtl(value):
             return get_display(arabic_reshaper.reshape(str(value)))
@@ -77,11 +78,12 @@ class ReceiptService:
         return target
 
     def export_pos_pdf(self, sale_id: int, output_path: str | Path) -> Path:
+        require(self.actor, "receipts.export")
         with connect(self.database_path) as db:
             sale = db.execute(
                 """SELECT s.*, cu.full_name, cu.phone, cp.receipt_number, cp.payment_method
                 FROM cash_sales s JOIN customers cu ON cu.id=s.customer_id
-                JOIN cash_sale_payments cp ON cp.sale_id=s.id
+                LEFT JOIN cash_sale_payments cp ON cp.sale_id=s.id
                 WHERE s.id=? ORDER BY cp.id DESC LIMIT 1""", (sale_id,)
             ).fetchone()
             items = db.execute(
@@ -93,10 +95,11 @@ class ReceiptService:
         sale = dict(sale)
         target = Path(output_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        font_path = next((p for p in (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/tahoma.ttf")) if p.exists()), None)
+        font_path = find_arabic_font()  # bundled Noto Sans Arabic first
         if font_path is None:
-            raise RuntimeError("لم يتم العثور على خط عربي في Windows (Arial أو Tahoma).")
-        pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
+            raise RuntimeError("لم يتم العثور على خط عربي مضمّن أو في النظام.")
+        if "ReceiptArabic" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("ReceiptArabic", str(font_path)))
         def rtl(value):
             return get_display(arabic_reshaper.reshape(str(value)))
         c = canvas.Canvas(str(target), pagesize=A5)
@@ -112,7 +115,7 @@ class ReceiptService:
             c.drawRightString(width-35,height-68,rtl("الهاتف: "+shop["shop_phone"]))
         lines = [
             f"رقم البيع: {sale['sale_number']}",
-            f"رقم الوصل: {sale['receipt_number']}",
+            f"رقم الوصل: {sale['receipt_number'] or sale['sale_number']}",
             f"التاريخ: {sale['sale_date']}",
             f"الزبون: {sale['full_name']}",
             f"الهاتف: {sale.get('phone') or '-'}",

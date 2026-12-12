@@ -1,6 +1,8 @@
 """Owner-only local user administration."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QMessageBox,QInputDialog,QLineEdit,QDialog,QFormLayout,QComboBox,QDialogButtonBox
+from daftar_aqsat.core.labels import audit_action_label, audit_entity_label
+from daftar_aqsat.core.permissions import Actor
 from daftar_aqsat.services.users import UserService
 
 
@@ -16,7 +18,7 @@ class NewUserDialog(QDialog):
 
 class UsersPage(QWidget):
     def __init__(self,database_path,current_user,parent=None):
-        super().__init__(parent); self.service=UserService(database_path); self.current_user=current_user; self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        super().__init__(parent); self.service=UserService(database_path, actor=Actor.from_user(current_user)); self.current_user=current_user; self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root=QVBoxLayout(self); title=QLabel("المستخدمون والصلاحيات"); title.setObjectName("pageTitle"); root.addWidget(title)
         row=QHBoxLayout(); add=QPushButton("إضافة مستخدم"); add.clicked.connect(self.add_user); toggle=QPushButton("تفعيل / تعطيل"); toggle.clicked.connect(self.toggle_user); row.addWidget(add); row.addWidget(toggle); root.addLayout(row)
         self.table=QTableWidget(0,4); self.table.setHorizontalHeaderLabels(["المستخدم","الدور","الحالة","تاريخ الإنشاء"]); self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection); self.table.setMaximumHeight(210); root.addWidget(self.table)
@@ -26,8 +28,8 @@ class UsersPage(QWidget):
         audit_refresh=QPushButton("تحديث السجل"); audit_refresh.clicked.connect(self.refresh_audit)
         audit_header.addWidget(audit_title); audit_header.addStretch(1); audit_header.addWidget(audit_refresh)
         root.addLayout(audit_header)
-        self.audit_table=QTableWidget(0,6)
-        self.audit_table.setHorizontalHeaderLabels(["التاريخ والوقت","المستخدم","العملية","نوع السجل","رقم السجل","التفاصيل"])
+        self.audit_table=QTableWidget(0,8)
+        self.audit_table.setHorizontalHeaderLabels(["التاريخ والوقت","المستخدم","العملية","نوع السجل","رقم السجل","التفاصيل","قبل","بعد"])
         self.audit_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.audit_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.audit_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -45,12 +47,12 @@ class UsersPage(QWidget):
     def refresh_audit(self):
         rows=self.service.audit_events()
         self.audit_table.setRowCount(len(rows))
-        action_labels={"insert":"إضافة","update":"تعديل","delete":"حذف","login":"تسجيل دخول"}
         for i,x in enumerate(rows):
             values=[
-                x["created_at"],x["username"],action_labels.get(x["action"],x["action"]),
-                x["entity_type"],"" if x["entity_id"] is None else str(x["entity_id"]),
-                x["details"] or "",
+                x["created_at"],x["username"],audit_action_label(x["action"]),
+                audit_entity_label(x["entity_type"]),"" if x["entity_id"] is None else str(x["entity_id"]),
+                x["details"] or "", x.get("before_value") or "",
+                x.get("after_value") or "",
             ]
             for j,value in enumerate(values):
                 self.audit_table.setItem(i,j,QTableWidgetItem(str(value)))

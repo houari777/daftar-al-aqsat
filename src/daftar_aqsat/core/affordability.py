@@ -24,10 +24,14 @@ class AffordabilityResult:
     existing_commitments_da: int
     proposed_installment_da: int
     total_with_proposal_da: int
+    capacity_before_proposal_da: int
     remaining_capacity_da: int
     exceeds_one_third: bool
     warning_da: int
     months_used: tuple[str, ...]
+    debt_ratio_percent: float = 0.0
+    assessment: str = "suitable"  # suitable | review | exceeds_capacity
+    assessment_label_ar: str = "مناسب"
 
 
 def assess_affordability(
@@ -61,14 +65,27 @@ def assess_affordability(
     total = existing + proposed_installment_da
     warning = max(0, total - limit)
 
+    ratio = (total * 100.0 / average) if average else (100.0 if total else 0.0)
+    if warning > 0:
+        assessment, label = "exceeds_capacity", "يتجاوز القدرة"
+    elif limit and total >= limit * 0.85:
+        assessment, label = "review", "يحتاج مراجعة"
+    else:
+        assessment, label = "suitable", "مناسب"
     return AffordabilityResult(
         average_net_salary_da=average,
         one_third_limit_da=limit,
         existing_commitments_da=existing,
         proposed_installment_da=proposed_installment_da,
         total_with_proposal_da=total,
-        remaining_capacity_da=limit - existing,
+        capacity_before_proposal_da=limit - existing,
+        # Capacity left *after* the proposed installment, so the figure
+        # shown to the owner already accounts for the new commitment.
+        remaining_capacity_da=limit - total,
         exceeds_one_third=warning > 0,
         warning_da=warning,
         months_used=tuple(m.month for m in valid_months),
+        debt_ratio_percent=round(ratio, 2),
+        assessment=assessment,
+        assessment_label_ar=label,
     )
