@@ -18,7 +18,7 @@ except Exception:  # pragma: no cover
     ALGIERS_TZ = timezone(timedelta(hours=1), "Africa/Algiers")
 
 MIN_BUSINESS_DATE = date(2000, 1, 1)
-PAYMENT_METHODS = {"cash", "bank_transfer", "cheque", "other"}
+PAYMENT_METHODS = {"cash", "bank_transfer", "cheque", "other", "postal_deduction"}
 
 
 def local_now() -> datetime:

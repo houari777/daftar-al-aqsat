@@ -59,6 +59,7 @@ PERMISSIONS = {
     "warranties.create", "warranties.update", "warranties.delete",
     "maintenance.view", "maintenance.create", "maintenance.update",
     "maintenance.delete", "maintenance.print", "reports.print",
+    "imports.manage",
 }
 
 _MANAGER = {
@@ -83,6 +84,7 @@ _MANAGER = {
     "warranties.create", "warranties.update", "warranties.delete",
     "maintenance.view", "maintenance.create", "maintenance.update",
     "maintenance.delete", "maintenance.print", "reports.print",
+    "imports.manage",
 }
 _CASHIER = {
     "dashboard.view", "customers.view", "customers.create", "products.view",

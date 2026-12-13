@@ -25,16 +25,19 @@ class CustomerDialog(QDialog):
         self.name_input = QLineEdit(customer.full_name if customer else "")
         self.identity_input = QLineEdit(customer.national_id or "" if customer else "")
         self.phone_input = QLineEdit(customer.phone or "" if customer else "")
+        self.ccp_input = QLineEdit(customer.ccp_account or "" if customer else "")
         self.address_input = QLineEdit(customer.address or "" if customer else "")
         self.employment_input = QLineEdit(customer.employment or "" if customer else "")
         self.notes_input = QLineEdit(customer.notes or "" if customer else "")
         self.name_input.setPlaceholderText("الاسم واللقب")
         self.identity_input.setPlaceholderText("الأرقام فقط")
         self.phone_input.setPlaceholderText("رقم الهاتف")
+        self.ccp_input.setPlaceholderText("رقم الحساب البريدي CCP لمطابقة الاقتطاعات")
         for label, field in (
             ("الاسم واللقب *", self.name_input),
             ("رقم التعريف", self.identity_input),
             ("الهاتف", self.phone_input),
+            ("الحساب البريدي CCP", self.ccp_input),
             ("العنوان", self.address_input),
             ("المهنة / مكان العمل", self.employment_input),
             ("ملاحظات", self.notes_input),
@@ -52,6 +55,7 @@ class CustomerDialog(QDialog):
             "full_name": self.name_input.text(),
             "national_id": self.identity_input.text(),
             "phone": self.phone_input.text(),
+            "ccp_account": self.ccp_input.text(),
             "address": self.address_input.text(),
             "employment": self.employment_input.text(),
             "notes": self.notes_input.text(),
@@ -70,7 +74,7 @@ class CustomersPage(QWidget):
         heading = QLabel("إدارة الزبائن")
         heading.setObjectName("pageTitle")
         layout.addWidget(heading)
-        layout.addWidget(QLabel("سجّل بيانات الزبائن وابحث بالاسم أو رقم التعريف أو الهاتف."))
+        layout.addWidget(QLabel("سجّل بيانات الزبائن وابحث بالاسم أو رقم التعريف أو الهاتف أو حساب CCP."))
 
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
@@ -95,9 +99,9 @@ class CustomersPage(QWidget):
         profile_button.setVisible(can(actor, "documents.manage"))
         layout.addLayout(toolbar)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["الرمز", "الاسم واللقب", "رقم التعريف", "الهاتف", "العنوان", "المهنة"]
+            ["الرمز", "الاسم واللقب", "رقم التعريف", "الهاتف", "حساب CCP", "العنوان", "المهنة"]
         )
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -133,7 +137,7 @@ class CustomersPage(QWidget):
                 values = (
                     customer.customer_code, customer.full_name,
                     (customer.national_id or "—") if can(self.actor, "documents.manage") else "•••",
-                    customer.phone or "—", customer.address or "—", customer.employment or "—",
+                    customer.phone or "—", customer.ccp_account or "—", customer.address or "—", customer.employment or "—",
                 )
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))

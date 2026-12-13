@@ -46,6 +46,7 @@ PAYMENT_METHOD_LABELS = {
     "bank_transfer": "تحويل بنكي",
     "cheque": "صك",
     "other": "أخرى",
+    "postal_deduction": "اقتطاع بريدي (CCP)",
 }
 
 AUDIT_ACTION_LABELS = {
@@ -70,6 +71,8 @@ AUDIT_ACTION_LABELS = {
     "user_created": "إنشاء مستخدم",
     "user_activated": "تفعيل مستخدم",
     "user_deactivated": "تعطيل مستخدم",
+    "legacy_imported": "استيراد قوائم قديمة",
+    "postal_pointage": "مطابقة اقتطاعات البريد",
 }
 
 AUDIT_ENTITY_LABELS = {
@@ -90,6 +93,7 @@ AUDIT_ENTITY_LABELS = {
     "cash_sessions": "جلسة صندوق",
     "customer_documents": "وثيقة زبون",
     "warranties": "ضمان",
+    "imports": "استيراد ومطابقة",
 }
 
 

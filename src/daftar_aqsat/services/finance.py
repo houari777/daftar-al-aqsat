@@ -108,6 +108,7 @@ class FinanceService:
             "bank_transfer": "تحويل بنكي",
             "cheque": "صك",
             "other": "أخرى",
+            "postal_deduction": "اقتطاع بريدي (CCP)",
         }
         result = []
         for row in rows:

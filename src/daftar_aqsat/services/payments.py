@@ -23,7 +23,7 @@ class PaymentService:
     def collect(
         self, installment_id: int, amount_da: int,
         payment_method: str = "cash", payment_date: str | None = None,
-        notes: str | None = None,
+        notes: str | None = None, external_reference: str | None = None,
     ) -> int:
         require(self.actor, "payments.collect")
         if not isinstance(amount_da, int) or amount_da <= 0:
@@ -71,10 +71,11 @@ class PaymentService:
                 cur = db.execute(
                     """INSERT INTO payments
                     (contract_id, installment_id, customer_id, cash_session_id, receipt_number,
-                     payment_date, amount_da, payment_method, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     payment_date, amount_da, payment_method, notes, external_reference)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (installment["contract_id"], installment_id, installment["customer_id"],
-                     cash_session_id, receipt, paid_at, amount_da, payment_method, notes),
+                     cash_session_id, receipt, paid_at, amount_da, payment_method, notes,
+                     (external_reference or "").strip() or None),
                 )
                 new_paid = already_paid + amount_da
                 status = "paid" if new_paid == installment["amount_due_da"] else "partial"

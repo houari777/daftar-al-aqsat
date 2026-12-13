@@ -20,6 +20,7 @@ class Customer:
     address: str | None
     employment: str | None
     notes: str | None
+    ccp_account: str | None = None
 
 
 class CustomerValidationError(ValueError):
@@ -53,6 +54,7 @@ def _row_to_customer(row: sqlite3.Row) -> Customer:
         id=row["id"], customer_code=row["customer_code"], full_name=row["full_name"],
         national_id=row["national_id"], phone=row["phone"], address=row["address"],
         employment=row["employment"], notes=row["notes"],
+        ccp_account=row["ccp_account"] if "ccp_account" in row.keys() else None,
     )
 
 
@@ -67,6 +69,7 @@ class CustomerService:
         self, full_name: str, national_id: str | None = None,
         phone: str | None = None, address: str | None = None,
         employment: str | None = None, notes: str | None = None,
+        ccp_account: str | None = None,
     ) -> Customer:
         require(self.actor, "customers.create")
         name, identity, telephone = _validate(full_name, national_id, phone)
@@ -75,9 +78,9 @@ class CustomerService:
             with connect(self.database_path) as db:
                 cursor = db.execute(
                     """INSERT INTO customers
-                    (customer_code, full_name, national_id, phone, address, employment, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (code, name, identity, telephone, _clean(address), _clean(employment), _clean(notes)),
+                    (customer_code, full_name, national_id, phone, address, employment, notes, ccp_account)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (code, name, identity, telephone, _clean(address), _clean(employment), _clean(notes), _clean(ccp_account)),
                 )
                 row = db.execute("SELECT * FROM customers WHERE id = ?", (cursor.lastrowid,)).fetchone()
                 return _row_to_customer(row)
@@ -90,6 +93,7 @@ class CustomerService:
         self, customer_id: int, full_name: str, national_id: str | None = None,
         phone: str | None = None, address: str | None = None,
         employment: str | None = None, notes: str | None = None,
+        ccp_account: str | None = None,
     ) -> Customer:
         require(self.actor, "customers.update")
         name, identity, telephone = _validate(full_name, national_id, phone)
@@ -97,8 +101,8 @@ class CustomerService:
             with connect(self.database_path) as db:
                 cursor = db.execute(
                     """UPDATE customers SET full_name=?, national_id=?, phone=?, address=?,
-                    employment=?, notes=?, updated_at=? WHERE id=?""",
-                    (name, identity, telephone, _clean(address), _clean(employment), _clean(notes), local_now_str(), customer_id),
+                    employment=?, notes=?, ccp_account=?, updated_at=? WHERE id=?""",
+                    (name, identity, telephone, _clean(address), _clean(employment), _clean(notes), _clean(ccp_account), local_now_str(), customer_id),
                 )
                 if cursor.rowcount == 0:
                     raise LookupError("الزبون المطلوب غير موجود.")
@@ -118,7 +122,8 @@ class CustomerService:
         return _row_to_customer(row)
 
     _SEARCH_WHERE = """(? = '%%' OR full_name LIKE ? OR customer_code LIKE ?
-                       OR COALESCE(national_id, '') LIKE ? OR COALESCE(phone, '') LIKE ?)"""
+                       OR COALESCE(national_id, '') LIKE ? OR COALESCE(phone, '') LIKE ?
+                       OR COALESCE(ccp_account, '') LIKE ?)"""
 
     def count(self, search: str = "") -> int:
         require(self.actor, "customers.view")
@@ -126,7 +131,7 @@ class CustomerService:
         with connect(self.database_path) as db:
             return int(db.execute(
                 f"SELECT COUNT(*) FROM customers WHERE {self._SEARCH_WHERE}",
-                (term,) * 5).fetchone()[0])
+                (term,) * 6).fetchone()[0])
 
     def list_page(self, search: str = "", page: int = 1,
                   page_size: int = DEFAULT_PAGE_SIZE) -> Page[Customer]:
@@ -143,7 +148,7 @@ class CustomerService:
                 f"""SELECT * FROM customers
                 WHERE {self._SEARCH_WHERE}
                 ORDER BY full_name COLLATE NOCASE LIMIT ? OFFSET ?""",
-                (term, term, term, term, term, max(1, min(limit, 1000)), max(0, offset)),
+                (term, term, term, term, term, term, max(1, min(limit, 1000)), max(0, offset)),
             ).fetchall()
         return [_row_to_customer(row) for row in rows]
 

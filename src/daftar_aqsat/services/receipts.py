@@ -7,6 +7,7 @@ from reportlab.pdfgen import canvas
 import arabic_reshaper
 from bidi.algorithm import get_display
 
+from daftar_aqsat.core.labels import payment_method_label
 from daftar_aqsat.core.permissions import Actor, require
 from daftar_aqsat.database.connection import connect
 from daftar_aqsat.services.pdf_text import find_arabic_font
@@ -65,7 +66,7 @@ class ReceiptService:
             f"العقد: {payment.get('contract_number') or '-'}",
             f"رقم القسط: {payment.get('installment_no') or 'دفعة أولى'}",
             f"المبلغ: {payment['amount_da']:,} دج",
-            f"طريقة الدفع: {payment['payment_method']}",
+            f"طريقة الدفع: {payment_method_label(payment['payment_method'])}",
             f"ملاحظات: {payment.get('notes') or '-'}",
         ]
         y = height - 100

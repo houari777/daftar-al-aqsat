@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS customers (
   full_name TEXT NOT NULL,
   national_id TEXT,
   phone TEXT,
+  ccp_account TEXT,
   address TEXT,
   employment TEXT,
   employer TEXT,
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS contracts (
   contract_date TEXT NOT NULL,
   total_price_da INTEGER NOT NULL CHECK(total_price_da >= 0),
   down_payment_da INTEGER NOT NULL DEFAULT 0 CHECK(down_payment_da >= 0),
-  down_payment_method TEXT NOT NULL DEFAULT 'cash' CHECK(down_payment_method IN ('cash','bank_transfer','cheque','other')),
+  down_payment_method TEXT NOT NULL DEFAULT 'cash' CHECK(down_payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction')),
   financed_amount_da INTEGER NOT NULL CHECK(financed_amount_da >= 0),
   installment_count INTEGER NOT NULL CHECK(installment_count > 0),
   monthly_installment_da INTEGER NOT NULL CHECK(monthly_installment_da >= 0),
@@ -153,8 +154,9 @@ CREATE TABLE IF NOT EXISTS payments (
   receipt_number TEXT NOT NULL UNIQUE,
   payment_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','+1 hour')),
   amount_da INTEGER NOT NULL CHECK(amount_da <> 0),
-  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other')),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction')),
   notes TEXT,
+  external_reference TEXT,
   reversal_of_id INTEGER REFERENCES payments(id),
   is_reversal INTEGER NOT NULL DEFAULT 0 CHECK(is_reversal IN (0,1))
 );

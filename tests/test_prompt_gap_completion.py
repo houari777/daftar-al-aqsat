@@ -224,7 +224,7 @@ def test_schema_v5_migration_from_v4_preserves_data(tmp_path):
         conn.commit()
     initialize_database(db, SCHEMA)
     with connect(db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
         assert conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 1
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}

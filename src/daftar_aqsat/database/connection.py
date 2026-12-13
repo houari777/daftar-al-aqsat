@@ -23,7 +23,7 @@ from daftar_aqsat.database.encrypted_backup import (
     encrypt_stream, inspect_stream,
 )
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # Document-number sequences: name -> (table, number column).  Seeded during
 # migration from the largest numeric suffix already issued so an upgraded
@@ -224,8 +224,9 @@ _PHASE3_REBUILDS = {
   receipt_number TEXT NOT NULL UNIQUE,
   payment_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','+1 hour')),
   amount_da INTEGER NOT NULL CHECK(amount_da <> 0),
-  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other')),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction')),
   notes TEXT,
+  external_reference TEXT,
   reversal_of_id INTEGER REFERENCES payments(id),
   is_reversal INTEGER NOT NULL DEFAULT 0 CHECK(is_reversal IN (0,1)))"""),
     "expenses": ("amount_da > 0", """(
@@ -343,7 +344,7 @@ def _migrate_v2(db: sqlite3.Connection) -> None:
     _add_column_if_missing(
         db, "contracts", "down_payment_method",
         "TEXT NOT NULL DEFAULT 'cash' "
-        "CHECK(down_payment_method IN ('cash','bank_transfer','cheque','other'))",
+        "CHECK(down_payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction'))",
     )
     _add_column_if_missing(
         db, "cash_sales", "discount_approved",
@@ -475,7 +476,8 @@ def _repair_invariants(db: sqlite3.Connection) -> bool:
                 END"""
         )
     db.commit()
-    rebuilt = _rebuild_returns_tables_if_needed(db)
+    rebuilt = _migrate_v6(db)
+    rebuilt = _rebuild_returns_tables_if_needed(db) or rebuilt
     rebuilt = _rebuild_phase3_tables_if_needed(db) or rebuilt
     return rebuilt
 
@@ -491,11 +493,114 @@ def _migrate_v5(db: sqlite3.Connection) -> None:
         db, "products", "supplier_id", "INTEGER REFERENCES suppliers(id)")
 
 
+# Schema v6 rebuild bodies: payments/contracts gain the postal-deduction
+# (اقتطاع بريدي CCP) method, which older CHECK constraints reject.
+_V6_REBUILDS = {
+    "payments": """(
+  id INTEGER PRIMARY KEY,
+  contract_id INTEGER REFERENCES contracts(id),
+  installment_id INTEGER REFERENCES installments(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  cash_session_id INTEGER REFERENCES cash_sessions(id),
+  receipt_number TEXT NOT NULL UNIQUE,
+  payment_date TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','+1 hour')),
+  amount_da INTEGER NOT NULL CHECK(amount_da <> 0),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction')),
+  notes TEXT,
+  external_reference TEXT,
+  reversal_of_id INTEGER REFERENCES payments(id),
+  is_reversal INTEGER NOT NULL DEFAULT 0 CHECK(is_reversal IN (0,1)))""",
+    "contracts": """(
+  id INTEGER PRIMARY KEY,
+  contract_number TEXT NOT NULL UNIQUE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  contract_date TEXT NOT NULL,
+  total_price_da INTEGER NOT NULL CHECK(total_price_da >= 0),
+  down_payment_da INTEGER NOT NULL DEFAULT 0 CHECK(down_payment_da >= 0),
+  down_payment_method TEXT NOT NULL DEFAULT 'cash' CHECK(down_payment_method IN ('cash','bank_transfer','cheque','other','postal_deduction')),
+  financed_amount_da INTEGER NOT NULL CHECK(financed_amount_da >= 0),
+  installment_count INTEGER NOT NULL CHECK(installment_count > 0),
+  monthly_installment_da INTEGER NOT NULL CHECK(monthly_installment_da >= 0),
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('draft','active','completed','cancelled','defaulted')),
+  notes TEXT,
+  CHECK(down_payment_da + financed_amount_da = total_price_da))""",
+}
+
+
+def _rebuild_tables_for_postal_deduction(db: sqlite3.Connection) -> bool:
+    """Rebuild payments/contracts whose CHECK forbids postal deductions.
+
+    SQLite cannot alter a CHECK in place.  Rows are preserved; audit
+    triggers dropped with the tables are restored by re-applying the
+    schema in ``initialize_database`` (this returns True then).
+    """
+    todo = []
+    for table in _V6_REBUILDS:
+        row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+            (table,)).fetchone()
+        if row and "postal_deduction" not in (row[0] or ""):
+            todo.append(table)
+    if not todo:
+        return False
+    db.commit()
+    db.execute("PRAGMA foreign_keys = OFF")
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        for table in todo:
+            old_columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
+            db.execute(f"CREATE TABLE {table}_v6_new {_V6_REBUILDS[table]}")
+            new_columns = [r[1] for r in
+                           db.execute(f"PRAGMA table_info({table}_v6_new)")]
+            shared = [c for c in new_columns if c in old_columns]
+            cols = ", ".join(shared)
+            db.execute(f"INSERT INTO {table}_v6_new ({cols}) "
+                       f"SELECT {cols} FROM {table}")
+            db.execute(f"DROP TABLE {table}")
+            db.execute(f"ALTER TABLE {table}_v6_new RENAME TO {table}")
+        violations = db.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            raise sqlite3.DatabaseError(
+                "فشل ترحيل جداول الاقتطاع البريدي: علاقات غير سليمة.")
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+    finally:
+        db.execute("PRAGMA foreign_keys = ON")
+    return True
+
+
+def _migrate_v6(db: sqlite3.Connection) -> bool:
+    """Legacy Excel import + postal (CCP) deduction pointage support.
+
+    Additive: customers.ccp_account for matching deductions, and
+    payments.external_reference with a unique partial index so the same
+    postal deduction can never be posted twice.  Returns True when a
+    table rebuild dropped audit triggers (schema must be re-applied).
+    Indexes live here, not in schema.sql, because schema.sql runs before
+    migrations and the columns may not exist yet on an old database.
+    """
+    _add_column_if_missing(db, "customers", "ccp_account", "TEXT")
+    _add_column_if_missing(db, "payments", "external_reference", "TEXT")
+    rebuilt = _rebuild_tables_for_postal_deduction(db)
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_customers_ccp_account "
+        "ON customers(ccp_account)")
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "idx_payments_external_reference_unique "
+        "ON payments(external_reference) "
+        "WHERE external_reference IS NOT NULL AND trim(external_reference) <> ''")
+    return rebuilt
+
+
 # Sequential migration steps: (target schema version, step).  Each step is
 # additive and idempotent; initialize_database runs every step newer than
 # the database's recorded user_version, in order.
 _MIGRATION_STEPS = ((2, _migrate_v2), (3, _migrate_v3), (4, _migrate_v4),
-                    (5, _migrate_v5))
+                    (5, _migrate_v5), (6, _migrate_v6))
 
 
 def _migrate(db: sqlite3.Connection,
@@ -506,13 +611,14 @@ def _migrate(db: sqlite3.Connection,
     Returns True when a table rebuild dropped audit triggers and the schema
     script must be re-applied to restore them.
     """
+    rebuilt = False
     for target_version, step in _MIGRATION_STEPS:
         if from_version < target_version:
             if target_version == 4:
                 step(db, database_path)
-            else:
-                step(db)
-    return _repair_invariants(db)
+            elif step(db):
+                rebuilt = True
+    return _repair_invariants(db) or rebuilt
 
 
 def _existing_schema_version(database_path: Path) -> int:
@@ -667,6 +773,7 @@ _KNOWN_INDEXES = {
     "idx_product_serials_product", "idx_contract_reschedules_contract",
     "idx_product_exchanges_customer", "idx_purchase_returns_supplier",
     "idx_maintenance_orders_status", "idx_maintenance_orders_customer",
+    "idx_customers_ccp_account", "idx_payments_external_reference_unique",
 }
 
 
