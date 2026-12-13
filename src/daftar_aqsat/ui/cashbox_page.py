@@ -7,15 +7,21 @@ from PySide6.QtWidgets import (
     QLineEdit, QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView,
     QInputDialog,
 )
-from daftar_aqsat.services.cashbox import CashboxService, CashboxError
+from daftar_aqsat.services.cashbox import (
+    CashboxService, CashboxError, blind_count_difference,
+    blind_count_needs_confirmation)
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.payments import PaymentService
+from daftar_aqsat.services.reversals import ReversalService
+from daftar_aqsat.ui.components import confirm_summary
+from daftar_aqsat.ui.reversal_dialog import ask_reversal_reason
 
 
 class CashboxPage(QWidget):
-    def __init__(self, database_path, parent=None):
-        super().__init__(parent)
-        self.cash = CashboxService(database_path)
-        self.payments = PaymentService(database_path)
+    def __init__(self, database_path, actor=None, parent=None):
+        super().__init__(parent); self.actor=actor
+        self.cash = CashboxService(database_path, actor=actor)
+        self.payments = PaymentService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root = QVBoxLayout(self)
         title = QLabel("الصندوق والمصاريف")
@@ -39,6 +45,10 @@ class CashboxPage(QWidget):
         actions.addWidget(expense_btn)
         actions.addWidget(close_btn)
         actions.addWidget(refresh_btn)
+        reverse_btn = QPushButton("عكس الحركة المحددة")
+        reverse_btn.clicked.connect(self.reverse_movement)
+        reverse_btn.setVisible(can(actor, "reversals.create"))
+        actions.addWidget(reverse_btn)
         root.addLayout(actions)
         self.summary_label = QLabel()
         self.summary_label.setObjectName("pageTitle")
@@ -50,6 +60,11 @@ class CashboxPage(QWidget):
         self.refresh()
 
     def open_session(self):
+        if not confirm_summary(
+                self, "تأكيد فتح الصندوق",
+                f"رصيد الافتتاح المعدود: {self.opening.value():,} دج",
+                "فتح الصندوق"):
+            return
         try:
             self.cash.open_session(self.opening.value())
             self.refresh()
@@ -63,7 +78,15 @@ class CashboxPage(QWidget):
         amount, ok = QInputDialog.getInt(self, "مصروف جديد", "المبلغ بالدينار:", 1, 1, 2_000_000_000)
         if not ok:
             return
-        description, _ = QInputDialog.getText(self, "مصروف جديد", "التفاصيل:")
+        description, ok = QInputDialog.getText(self, "مصروف جديد", "التفاصيل:")
+        if not ok:
+            return
+        if not confirm_summary(
+                self, "تأكيد المصروف",
+                f"التصنيف: {category}\nالمبلغ: {amount:,} دج\n"
+                f"التفاصيل: {description or '—'}",
+                "تسجيل المصروف"):
+            return
         try:
             self.cash.add_expense(amount, category, description)
             self.refresh()
@@ -76,11 +99,25 @@ class CashboxPage(QWidget):
             QMessageBox.information(self, "الصندوق", "لا توجد جلسة مفتوحة.")
             return
         summary = self.cash.summary(session["id"])
+        # Blind count: the expected figure is deliberately NOT pre-filled
+        # or shown here, so the count is the cashier's own.
         actual, ok = QInputDialog.getInt(
-            self, "إغلاق الصندوق", "عدّ النقود فعلياً وأدخل الرصيد بالدينار:",
-            summary["expected_balance_da"], 0, 2_000_000_000
+            self, "إغلاق الصندوق — عدّ أعمى",
+            "عدّ النقود فعليًا دون النظر إلى الرصيد المتوقع، "
+            "ثم أدخل المبلغ المعدود بالدينار:",
+            0, 0, 2_000_000_000
         )
         if not ok:
+            return
+        difference = blind_count_difference(actual, summary["expected_balance_da"])
+        if blind_count_needs_confirmation(
+                actual, summary["expected_balance_da"]) and not confirm_summary(
+                self, "⚠ فرق في الصندوق",
+                f"المعدود فعليًا: {actual:,} دج\n"
+                f"الرصيد النظري: {summary['expected_balance_da']:,} دج\n"
+                f"الفرق: {difference:+,} دج\n\n"
+                "أعد العدّ أولًا. الإغلاق مع فرق يوثّقه في سجل الإغلاقات.",
+                "إغلاق رغم الفرق"):
             return
         result = self.cash.close_session(actual)
         QMessageBox.information(
@@ -90,6 +127,36 @@ class CashboxPage(QWidget):
             f"الفرق: {result['difference_da']:,} دج"
         )
         self.refresh()
+
+    def reverse_movement(self):
+        row = self.table.currentRow()
+        if row < 0 or self.table.item(row, 0) is None:
+            QMessageBox.information(self, "اختيار حركة", "حدد حركة من الجدول.")
+            return
+        entity_type, entity_id = self.table.item(row, 0).data(
+            Qt.ItemDataRole.UserRole)
+        reason = ask_reversal_reason(
+            self, "عكس حركة صندوق",
+            f"عكس {self.table.item(row, 1).text()} "
+            f"{self.table.item(row, 2).text()} "
+            f"بقيمة {self.table.item(row, 4).text()}")
+        if reason is None:
+            return
+        service = ReversalService(self.cash.database_path, actor=self.actor)
+        actions = {
+            "payment": service.reverse_payment,
+            "expense": service.reverse_expense,
+            "supplier_payment": service.reverse_supplier_payment,
+            "cash_sale": service.reverse_cash_sale,
+            "cash_sale_return": service.reverse_cash_sale_return,
+        }
+        try:
+            actions[entity_type](entity_id, reason)
+            self.refresh()
+            QMessageBox.information(
+                self, "تم العكس", "سُجّل قيد مقابل موثق في جلسة اليوم.")
+        except Exception as exc:
+            QMessageBox.warning(self, "تعذر العكس", str(exc))
 
     def refresh(self):
         session = self.cash.current_session()
@@ -110,23 +177,23 @@ class CashboxPage(QWidget):
             rows = db.execute(
                 """SELECT p.payment_date AS movement_date, 'قبض زبون' AS movement_type,
                 p.receipt_number AS reference, cu.full_name AS party, p.amount_da AS amount,
-                p.amount_da AS cash_effect FROM payments p JOIN customers cu ON cu.id=p.customer_id
+                p.amount_da AS cash_effect, 'payment' AS entity_type, p.id AS entity_id FROM payments p JOIN customers cu ON cu.id=p.customer_id
                 WHERE p.cash_session_id=? AND p.payment_method='cash'
                 UNION ALL
                 SELECT e.expense_date, 'مصروف', e.category, COALESCE(e.description,''),
-                e.amount_da, -e.amount_da FROM expenses e WHERE e.cash_session_id=?
+                e.amount_da, -e.amount_da, 'expense', e.id FROM expenses e WHERE e.cash_session_id=?
                 UNION ALL
                 SELECT sp.payment_date, 'تسديد مورد', sp.receipt_number, s.name,
-                sp.amount_da, -sp.amount_da FROM supplier_payments sp
+                sp.amount_da, -sp.amount_da, 'supplier_payment', sp.id FROM supplier_payments sp
                 JOIN suppliers s ON s.id=sp.supplier_id
                 WHERE sp.cash_session_id=? AND sp.payment_method='cash'
                 UNION ALL
                 SELECT cp.payment_date, 'بيع نقدي', cp.receipt_number, cu.full_name,
-                cp.amount_da, cp.amount_da FROM cash_sale_payments cp JOIN customers cu ON cu.id=cp.customer_id
+                cp.amount_da, cp.amount_da, 'cash_sale', cp.sale_id FROM cash_sale_payments cp JOIN customers cu ON cu.id=cp.customer_id
                 WHERE cp.cash_session_id=? AND cp.payment_method='cash'
                 UNION ALL
                 SELECT cr.return_date, 'استرداد نقدي', CAST(cr.id AS TEXT), cs.sale_number,
-                cr.refund_amount_da, -cr.refund_amount_da FROM cash_sale_returns cr
+                cr.refund_amount_da, -cr.refund_amount_da, 'cash_sale_return', cr.id FROM cash_sale_returns cr
                 JOIN cash_sales cs ON cs.id=cr.sale_id
                 WHERE cr.cash_session_id=? AND cr.refund_method='cash'
                 ORDER BY movement_date DESC""",
@@ -134,7 +201,10 @@ class CashboxPage(QWidget):
             ).fetchall()
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
-            values = tuple(row)
+            values = tuple(row)[:6]
             for j, value in enumerate(values):
                 display = f"{value:,} دج" if j in (4, 5) else str(value)
-                self.table.setItem(i, j, QTableWidgetItem(display))
+                cell = QTableWidgetItem(display)
+                cell.setData(Qt.ItemDataRole.UserRole,
+                             (row["entity_type"], row["entity_id"]))
+                self.table.setItem(i, j, cell)

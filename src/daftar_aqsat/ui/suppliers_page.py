@@ -5,8 +5,15 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,QHeaderView,QAbstractItemView,QMessageBox,QInputDialog,
     QComboBox,QDialog,QDialogButtonBox,QFormLayout,QSpinBox
 )
+from daftar_aqsat.core.permissions import can
+from daftar_aqsat.database.connection import connect
+from daftar_aqsat.services.reversals import ReversalService
+from daftar_aqsat.core.labels import payment_method_label
+from daftar_aqsat.ui.components import confirm_summary
+from daftar_aqsat.ui.reversal_dialog import ask_reversal_reason
 from daftar_aqsat.services.purchases import SupplierService, PurchaseService, PurchaseValidationError
 from daftar_aqsat.services.products import ProductService
+from daftar_aqsat.ui.operations_dialogs import PurchaseReturnDialog
 
 
 class SupplierDialog(QDialog):
@@ -35,7 +42,7 @@ class PurchaseDialog(QDialog):
         top.addRow("المبلغ المدفوع",self.paid); top.addRow("طريقة الدفع",self.method); top.addRow("ملاحظات",self.notes)
         form.addLayout(top)
         form.addWidget(QLabel("بنود الفاتورة — يمكن إضافة عدة منتجات"))
-        self.lines=QTableWidget(0,3); self.lines.setHorizontalHeaderLabels(["المنتج","الكمية","تكلفة الوحدة"])
+        self.lines=QTableWidget(0,3); self.lines.setProperty("editableTable",True); self.lines.setHorizontalHeaderLabels(["المنتج","الكمية","تكلفة الوحدة"])
         self.lines.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); form.addWidget(self.lines)
         buttons_row=QHBoxLayout(); add=QPushButton("＋ إضافة صنف"); add.clicked.connect(self.add_line)
         remove=QPushButton("حذف الصنف المحدد"); remove.clicked.connect(self.remove_line)
@@ -66,15 +73,19 @@ class PurchaseDialog(QDialog):
 
 
 class SuppliersPage(QWidget):
-    def __init__(self,database_path,parent=None):
-        super().__init__(parent); self.suppliers=SupplierService(database_path); self.purchases=PurchaseService(database_path); self.products=ProductService(database_path)
+    def __init__(self,database_path,actor=None,parent=None):
+        super().__init__(parent); self.suppliers=SupplierService(database_path, actor=actor); self.purchases=PurchaseService(database_path, actor=actor); self.products=ProductService(database_path, actor=actor)
+        self.actor = actor
+        self.database_path = database_path
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         root=QVBoxLayout(self); title=QLabel("الموردون والمشتريات وديون الموردين"); title.setObjectName("pageTitle"); root.addWidget(title)
         bar=QHBoxLayout(); self.search=QLineEdit(); self.search.setPlaceholderText("بحث عن مورد..."); self.search.textChanged.connect(self.refresh)
         add=QPushButton("إضافة مورد"); add.clicked.connect(self.add_supplier)
         purchase=QPushButton("فاتورة شراء جديدة"); purchase.clicked.connect(self.add_purchase)
         pay=QPushButton("تسديد دين المورد"); pay.clicked.connect(self.pay_supplier)
-        bar.addWidget(self.search,1); bar.addWidget(add); bar.addWidget(purchase); bar.addWidget(pay); root.addLayout(bar)
+        rev=QPushButton('عكس تسديد'); rev.clicked.connect(self.reverse_payment); rev.setVisible(can(actor,'reversals.create'))
+        pret=QPushButton('مرتجع شراء للمورد'); pret.clicked.connect(self.return_purchase); pret.setVisible(can(actor,'purchase_returns.create'))
+        bar.addWidget(self.search,1); bar.addWidget(add); bar.addWidget(purchase); bar.addWidget(pay); bar.addWidget(pret); bar.addWidget(rev); root.addLayout(bar)
         root.addWidget(QLabel("حسابات الموردين"))
         self.supplier_table=QTableWidget(0,4); self.supplier_table.setHorizontalHeaderLabels(["المورد","الهاتف","العنوان","الدين المتبقي"])
         self.supplier_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.supplier_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows); self.supplier_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -107,11 +118,47 @@ class SuppliersPage(QWidget):
             QMessageBox.information(self,"بيانات ناقصة","أضف مورداً ومنتجاً قبل تسجيل فاتورة الشراء."); return
         d=PurchaseDialog(suppliers,products,self)
         if d.exec()!=QDialog.DialogCode.Accepted:return
+        items=d.items(); total=sum(i['quantity']*i['unit_cost_da'] for i in items)
+        if not confirm_summary(self,"تأكيد فاتورة الشراء",
+                f"المورد: {d.supplier.currentText()}\nعدد الأصناف: {len(items)}\n"
+                f"إجمالي الفاتورة: {total:,} دج — المدفوع الآن: {d.paid.value():,} دج "
+                f"({payment_method_label(d.method.currentData())})\n"
+                f"الدين المتبقي: {total-d.paid.value():,} دج",
+                "تسجيل الفاتورة"):return
         try:
             self.purchases.create(d.supplier.currentData(),d.items(),
                 d.invoice.text(),paid_da=d.paid.value(),notes=d.notes.text(),payment_method=d.method.currentData())
             self.refresh()
         except (PurchaseValidationError,ValueError) as e:QMessageBox.warning(self,"فاتورة الشراء",str(e))
+
+    def reverse_payment(self):
+        row=self.invoice_table.currentRow()
+        if row<0:QMessageBox.information(self,"اختيار فاتورة","حدد فاتورة المورد أولاً."); return
+        purchase_id=self.invoice_table.item(row,0).data(Qt.ItemDataRole.UserRole)
+        with connect(self.purchases.database_path) as db:
+            payments=[dict(x) for x in db.execute("SELECT * FROM supplier_payments WHERE purchase_id=? AND is_reversal=0 ORDER BY id DESC",(purchase_id,))]
+        if not payments:QMessageBox.information(self,"لا تسديدات","لا يوجد تسديد قابل للعكس على هذه الفاتورة."); return
+        labels=[f'{x["receipt_number"]} — {x["amount_da"]:,} دج — {x["payment_date"]}' for x in payments]
+        label,ok=QInputDialog.getItem(self,"اختيار تسديد","اختر التسديد المراد عكسه:",labels,0,False)
+        if not ok:return
+        target=payments[labels.index(label)]
+        reason=ask_reversal_reason(self,"عكس تسديد مورد",f"عكس تسديد {target['amount_da']:,} دج وإعادة الدين")
+        if reason is None:return
+        try:
+            ReversalService(self.purchases.database_path,actor=self.actor).reverse_supplier_payment(target["id"],reason)
+            self.refresh(); QMessageBox.information(self,"تم العكس","عُكس التسديد بقيد مقابل وعاد الدين.")
+        except Exception as exc:QMessageBox.warning(self,"تعذر العكس",str(exc))
+
+    def return_purchase(self):
+        row=self.invoice_table.currentRow()
+        if row<0:QMessageBox.information(self,"اختيار فاتورة","حدد فاتورة الشراء المراد إرجاع بنود منها أولاً."); return
+        purchase_id=self.invoice_table.item(row,0).data(Qt.ItemDataRole.UserRole)
+        try:
+            dialog=PurchaseReturnDialog(self.database_path,actor=self.actor,purchase_id=purchase_id,parent=self)
+        except Exception as exc:
+            QMessageBox.warning(self,"مرتجع الشراء",str(exc)); return
+        if dialog.exec()==QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def pay_supplier(self):
         row=self.invoice_table.currentRow()
@@ -124,5 +171,9 @@ class SuppliersPage(QWidget):
         labels=["نقداً","تحويل بنكي","صك","أخرى"]; label,ok=QInputDialog.getItem(self,"طريقة الدفع","اختر طريقة الدفع:",labels,0,False)
         if not ok:return
         method={"نقداً":"cash","تحويل بنكي":"bank_transfer","صك":"cheque","أخرى":"other"}[label]
+        if not confirm_summary(self,"تأكيد تسديد المورد",
+                f"المبلغ: {amount:,} دج — {label}\n"
+                f"المتبقي بعد التسديد: {invoice['balance_da']-amount:,} دج",
+                "تسجيل التسديد"):return
         try:self.purchases.pay(purchase_id,amount,method); self.refresh(); QMessageBox.information(self,"تم","تم تسجيل تسديد المورد.")
         except (PurchaseValidationError,ValueError) as e:QMessageBox.warning(self,"تعذر التسديد",str(e))

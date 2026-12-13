@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
 
 from pathlib import Path
 from daftar_aqsat.ui.customer_profile import CustomerProfileDialog
+from daftar_aqsat.ui.components import PaginationBar
+from daftar_aqsat.core.permissions import can
 from daftar_aqsat.services.customers import (
     CustomerService, CustomerValidationError, DuplicateNationalIdError,
 )
@@ -23,16 +25,19 @@ class CustomerDialog(QDialog):
         self.name_input = QLineEdit(customer.full_name if customer else "")
         self.identity_input = QLineEdit(customer.national_id or "" if customer else "")
         self.phone_input = QLineEdit(customer.phone or "" if customer else "")
+        self.ccp_input = QLineEdit(customer.ccp_account or "" if customer else "")
         self.address_input = QLineEdit(customer.address or "" if customer else "")
         self.employment_input = QLineEdit(customer.employment or "" if customer else "")
         self.notes_input = QLineEdit(customer.notes or "" if customer else "")
         self.name_input.setPlaceholderText("الاسم واللقب")
         self.identity_input.setPlaceholderText("الأرقام فقط")
         self.phone_input.setPlaceholderText("رقم الهاتف")
+        self.ccp_input.setPlaceholderText("رقم الحساب البريدي CCP لمطابقة الاقتطاعات")
         for label, field in (
             ("الاسم واللقب *", self.name_input),
             ("رقم التعريف", self.identity_input),
             ("الهاتف", self.phone_input),
+            ("الحساب البريدي CCP", self.ccp_input),
             ("العنوان", self.address_input),
             ("المهنة / مكان العمل", self.employment_input),
             ("ملاحظات", self.notes_input),
@@ -50,6 +55,7 @@ class CustomerDialog(QDialog):
             "full_name": self.name_input.text(),
             "national_id": self.identity_input.text(),
             "phone": self.phone_input.text(),
+            "ccp_account": self.ccp_input.text(),
             "address": self.address_input.text(),
             "employment": self.employment_input.text(),
             "notes": self.notes_input.text(),
@@ -57,22 +63,24 @@ class CustomerDialog(QDialog):
 
 
 class CustomersPage(QWidget):
-    def __init__(self, database_path, parent=None):
+    def __init__(self, database_path, actor=None, parent=None):
         super().__init__(parent)
+        self.actor = actor
         self.database_path = Path(database_path)
         self.data_directory = self.database_path.parent
-        self.service = CustomerService(database_path)
+        self.service = CustomerService(database_path, actor=actor)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         layout = QVBoxLayout(self)
         heading = QLabel("إدارة الزبائن")
         heading.setObjectName("pageTitle")
         layout.addWidget(heading)
-        layout.addWidget(QLabel("سجّل بيانات الزبائن وابحث بالاسم أو رقم التعريف أو الهاتف."))
+        layout.addWidget(QLabel("سجّل بيانات الزبائن وابحث بالاسم أو رقم التعريف أو الهاتف أو حساب CCP."))
 
         toolbar = QHBoxLayout()
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("بحث عن زبون...")
-        self.search_input.textChanged.connect(self.refresh)
+        self._page = 1
+        self.search_input.textChanged.connect(self._search_changed)
         add_button = QPushButton("＋ زبون جديد")
         add_button.clicked.connect(self.add_customer)
         edit_button = QPushButton("تعديل")
@@ -86,11 +94,14 @@ class CustomersPage(QWidget):
         toolbar.addWidget(edit_button)
         toolbar.addWidget(delete_button)
         toolbar.addWidget(profile_button)
+        edit_button.setVisible(can(actor, "customers.update"))
+        delete_button.setVisible(can(actor, "customers.delete"))
+        profile_button.setVisible(can(actor, "documents.manage"))
         layout.addLayout(toolbar)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["الرمز", "الاسم واللقب", "رقم التعريف", "الهاتف", "العنوان", "المهنة"]
+            ["الرمز", "الاسم واللقب", "رقم التعريف", "الهاتف", "حساب CCP", "العنوان", "المهنة"]
         )
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -100,24 +111,39 @@ class CustomersPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.doubleClicked.connect(self.edit_selected)
         layout.addWidget(self.table, 1)
+        self.pagination = PaginationBar()
+        self.pagination.page_changed.connect(self._page_changed)
+        layout.addWidget(self.pagination)
         self.status_label = QLabel()
         layout.addWidget(self.status_label)
         self.refresh()
 
+    def _search_changed(self, *_):
+        self._page = 1
+        self.refresh()
+
+    def _page_changed(self, page):
+        self._page = page
+        self.refresh()
+
     def refresh(self, *_):
         try:
-            customers = self.service.list(self.search_input.text())
+            result = self.service.list_page(self.search_input.text(), self._page)
+            self._page = result.page
+            customers = result.items
+            self.pagination.set_page(result)
             self.table.setRowCount(len(customers))
             for row_index, customer in enumerate(customers):
                 values = (
-                    customer.customer_code, customer.full_name, customer.national_id or "—",
-                    customer.phone or "—", customer.address or "—", customer.employment or "—",
+                    customer.customer_code, customer.full_name,
+                    (customer.national_id or "—") if can(self.actor, "documents.manage") else "•••",
+                    customer.phone or "—", customer.ccp_account or "—", customer.address or "—", customer.employment or "—",
                 )
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     item.setData(Qt.ItemDataRole.UserRole, customer.id)
                     self.table.setItem(row_index, column, item)
-            self.status_label.setText(f"عدد النتائج: {len(customers)}")
+            self.status_label.setText(f"إجمالي النتائج: {result.total:,}")
         except Exception as exc:
             QMessageBox.critical(self, "خطأ", f"تعذر تحميل قائمة الزبائن.\n{exc}")
 
@@ -180,6 +206,7 @@ class CustomersPage(QWidget):
             return
         customer = self.service.get(customer_id)
         dialog = CustomerProfileDialog(
-            customer, self.database_path, self.data_directory, self
+            customer, self.database_path, self.data_directory,
+            actor=self.actor, parent=self
         )
         dialog.exec()

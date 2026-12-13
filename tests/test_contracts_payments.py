@@ -5,7 +5,7 @@ import pytest
 from daftar_aqsat.database.connection import initialize_database, connect
 from daftar_aqsat.services.customers import CustomerService
 from daftar_aqsat.services.products import ProductService
-from daftar_aqsat.services.contracts import ContractService
+from daftar_aqsat.services.contracts import ContractService, ContractValidationError
 from daftar_aqsat.services.payments import PaymentService, PaymentValidationError
 from daftar_aqsat.services.cashbox import CashboxService
 
@@ -70,3 +70,26 @@ def test_down_payment_is_recorded_as_a_receipt(tmp_path):
     assert receipts[0]["contract_id"] == contract_id
     assert receipts[0]["amount_da"] == 15000
     assert receipts[0]["receipt_number"].startswith("REC-")
+
+
+def test_contract_rejects_financed_amount_smaller_than_installment_count(tmp_path):
+    db, customer, product_id = setup_store(tmp_path)
+    # Total is 100000; a 99998 down payment leaves 2 DA for 3 installments,
+    # which would previously create a zero-value installment.
+    with pytest.raises(ContractValidationError, match="أقساط بقيمة صفر"):
+        ContractService(db).create(
+            customer.id, product_id, 1, 99998, 3, "2026-02-01", "2026-01-01"
+        )
+    with connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM contracts").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM installments").fetchone()[0] == 0
+    assert ProductService(db).list()[0]["quantity_on_hand"] == 3
+
+
+def test_contract_allows_one_dinar_per_installment(tmp_path):
+    db, customer, product_id = setup_store(tmp_path)
+    contract_id = ContractService(db).create(
+        customer.id, product_id, 1, 99997, 3, "2026-02-01", "2026-01-01"
+    )
+    installments = ContractService(db).installments(contract_id)
+    assert [x["amount_due_da"] for x in installments] == [1, 1, 1]
